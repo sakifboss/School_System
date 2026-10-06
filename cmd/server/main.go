@@ -11,6 +11,7 @@ import (
 	"school-management/internal/auth"
 	"school-management/internal/classroom"
 	"school-management/internal/config"
+	"school-management/internal/dashboard"
 	"school-management/internal/database"
 	"school-management/internal/exam"
 	"school-management/internal/fee"
@@ -61,6 +62,8 @@ func main() {
 	fee.RegisterRoutes(router, feeHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
 	noticeHandler := notice.NewHandler(notice.NewRepository(db))
 	notice.RegisterRoutes(router, noticeHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
+	dashboardHandler := dashboard.NewHandler(dashboard.NewRepository(db))
+	dashboard.RegisterRoutes(router, dashboardHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
 
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

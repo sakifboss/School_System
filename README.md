@@ -4,7 +4,7 @@ A small, beginner-friendly school management system built as a monolithic REST A
 
 ## Current status
 
-Milestone 10 is complete: the API supports JWT authentication, student/teacher/class/subject management, attendance, exams, results, fee tracking, and notices.
+Milestone 11 is complete: the API supports JWT authentication, student/teacher/class/subject management, attendance, exams, results, fee tracking, notices, and an admin dashboard summary.
 
 ## Tech stack
 
@@ -93,6 +93,7 @@ Registration, login, and profile routes:
 | POST | `/api/v1/notices` | ADMIN |
 | GET | `/api/v1/notices?page=1&limit=20` | ADMIN, TEACHER, STUDENT |
 | GET | `/api/v1/notices/{id}` | ADMIN, TEACHER, STUDENT |
+| GET | `/api/v1/dashboard/admin` | ADMIN |
 
 The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours.
 
@@ -219,3 +220,5 @@ To publish a notice, send `POST /api/v1/notices` with an ADMIN bearer token:
 ```
 
 Authenticated admins, teachers, and students can view notices with `GET /api/v1/notices`; newest notices appear first. Use `GET /api/v1/notices/{id}` to retrieve one notice.
+
+The admin dashboard summary is available from `GET /api/v1/dashboard/admin` with an ADMIN bearer token. It returns totals for students, teachers, classes, subjects, unpaid fees and their amount, plus the five newest notices.
