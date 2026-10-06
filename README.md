@@ -4,7 +4,7 @@ A small, beginner-friendly school management system built as a monolithic REST A
 
 ## Current status
 
-Milestone 6 is complete: the API supports JWT authentication and CRUD endpoints for students, teachers, classes, and subjects.
+Milestone 7 is complete: the API supports JWT authentication, student/teacher/class/subject management, and attendance recording and queries.
 
 ## Tech stack
 
@@ -76,6 +76,9 @@ Registration, login, and profile routes:
 | GET | `/api/v1/subjects/{id}` | ADMIN, TEACHER, STUDENT |
 | PUT | `/api/v1/subjects/{id}` | ADMIN |
 | DELETE | `/api/v1/subjects/{id}` | ADMIN |
+| POST | `/api/v1/attendance` | ADMIN, TEACHER |
+| GET | `/api/v1/attendance/student/{studentId}` | ADMIN, TEACHER, that STUDENT |
+| GET | `/api/v1/attendance/class/{classId}?date=YYYY-MM-DD` | ADMIN, TEACHER |
 
 The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours.
 
@@ -144,3 +147,15 @@ To create a subject, use `POST /api/v1/subjects` with an ADMIN bearer token:
 ```
 
 Both list routes default to 20 records per page and accept a `limit` up to 100. A class cannot be deleted while an exam uses it, and a subject cannot be deleted while a result uses it.
+
+To mark attendance, use `POST /api/v1/attendance` with an ADMIN or TEACHER bearer token:
+
+```json
+{
+  "student_id": 1,
+  "date": "2026-10-06",
+  "status": "PRESENT"
+}
+```
+
+Status must be `PRESENT` or `ABSENT`. A student can only view attendance for their own linked student profile. Class attendance queries require a date and list the records for that class on that date. Duplicate attendance for a student on the same date returns HTTP 409.
