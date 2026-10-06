@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"school-management/internal/auth"
 	"school-management/internal/config"
 	"school-management/internal/database"
 )
@@ -31,6 +32,9 @@ func main() {
 	}
 
 	router := chi.NewRouter()
+	authHandler := auth.NewHandler(db, appConfig.JWTSecret)
+	authHandler.RegisterRoutes(router)
+
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
