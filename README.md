@@ -4,7 +4,7 @@ A small, beginner-friendly school management system built as a monolithic REST A
 
 ## Current status
 
-Milestone 7 is complete: the API supports JWT authentication, student/teacher/class/subject management, and attendance recording and queries.
+Milestone 8 is complete: the API supports JWT authentication, student/teacher/class/subject management, attendance, exams, and results with automatic grades.
 
 ## Tech stack
 
@@ -79,6 +79,13 @@ Registration, login, and profile routes:
 | POST | `/api/v1/attendance` | ADMIN, TEACHER |
 | GET | `/api/v1/attendance/student/{studentId}` | ADMIN, TEACHER, that STUDENT |
 | GET | `/api/v1/attendance/class/{classId}?date=YYYY-MM-DD` | ADMIN, TEACHER |
+| POST | `/api/v1/exams` | ADMIN, TEACHER |
+| GET | `/api/v1/exams?page=1&limit=20` | ADMIN, TEACHER, STUDENT |
+| GET | `/api/v1/exams/{id}` | ADMIN, TEACHER, STUDENT |
+| POST | `/api/v1/results` | ADMIN, TEACHER |
+| PUT | `/api/v1/results/{id}` | ADMIN, TEACHER |
+| GET | `/api/v1/results/student/{studentId}` | ADMIN, TEACHER, that STUDENT |
+| GET | `/api/v1/results/exam/{examId}` | ADMIN, TEACHER |
 
 The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours.
 
@@ -159,3 +166,26 @@ To mark attendance, use `POST /api/v1/attendance` with an ADMIN or TEACHER beare
 ```
 
 Status must be `PRESENT` or `ABSENT`. A student can only view attendance for their own linked student profile. Class attendance queries require a date and list the records for that class on that date. Duplicate attendance for a student on the same date returns HTTP 409.
+
+To create an exam, use `POST /api/v1/exams` with an ADMIN or TEACHER bearer token:
+
+```json
+{
+  "name": "Mid Term",
+  "class_id": 1,
+  "exam_date": "2026-10-20"
+}
+```
+
+To enter a result, use `POST /api/v1/results` with an ADMIN or TEACHER bearer token:
+
+```json
+{
+  "student_id": 1,
+  "exam_id": 1,
+  "subject_id": 1,
+  "marks": 85
+}
+```
+
+The student must belong to the exam's class. Grade is calculated by the API: 80–100 A+, 70–79.99 A, 60–69.99 A-, 50–59.99 B, 40–49.99 C, 33–39.99 D, and below 33 F. Marks accept up to two decimal places. Use `PUT /api/v1/results/{id}` with `{"marks": 72}` to update a result; the grade is recalculated. Result and exam list endpoints default to 20 records per page and accept a `limit` up to 100.

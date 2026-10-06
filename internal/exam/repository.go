@@ -1,0 +1,68 @@
+package exam
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Repository struct{ database *pgxpool.Pool }
+
+func NewRepository(database *pgxpool.Pool) *Repository { return &Repository{database: database} }
+
+func (repository *Repository) Create(ctx context.Context, values input, examDate time.Time) (Exam, error) {
+	var exam Exam
+	err := repository.database.QueryRow(ctx, `
+		INSERT INTO exams (name, class_id, exam_date)
+		VALUES ($1, $2, $3)
+		RETURNING id, name, class_id, exam_date::TEXT, created_at
+	`, values.Name, values.ClassID, examDate).Scan(
+		&exam.ID, &exam.Name, &exam.ClassID, &exam.ExamDate, &exam.CreatedAt,
+	)
+	if err != nil {
+		var postgresError *pgconn.PgError
+		if errors.As(err, &postgresError) && postgresError.Code == "23503" {
+			return Exam{}, errInvalidClass
+		}
+		return Exam{}, err
+	}
+	return exam, nil
+}
+
+func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Exam, error) {
+	rows, err := repository.database.Query(ctx, `
+		SELECT e.id, e.name, e.class_id, c.name, e.exam_date::TEXT, e.created_at
+		FROM exams e JOIN classes c ON c.id = e.class_id
+		ORDER BY e.exam_date DESC, e.id DESC
+		LIMIT $1 OFFSET $2
+	`, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	exams := make([]Exam, 0)
+	for rows.Next() {
+		var exam Exam
+		if err := rows.Scan(&exam.ID, &exam.Name, &exam.ClassID, &exam.ClassName, &exam.ExamDate, &exam.CreatedAt); err != nil {
+			return nil, err
+		}
+		exams = append(exams, exam)
+	}
+	return exams, rows.Err()
+}
+
+func (repository *Repository) Get(ctx context.Context, id int64) (Exam, error) {
+	var exam Exam
+	err := repository.database.QueryRow(ctx, `
+		SELECT e.id, e.name, e.class_id, c.name, e.exam_date::TEXT, e.created_at
+		FROM exams e JOIN classes c ON c.id = e.class_id
+		WHERE e.id = $1
+	`, id).Scan(&exam.ID, &exam.Name, &exam.ClassID, &exam.ClassName, &exam.ExamDate, &exam.CreatedAt)
+	return exam, err
+}
+
+var errInvalidClass = errors.New("class_id does not refer to an existing class")
