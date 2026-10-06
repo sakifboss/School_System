@@ -4,7 +4,7 @@ A small, beginner-friendly school management system built as a monolithic REST A
 
 ## Current status
 
-Milestone 8 is complete: the API supports JWT authentication, student/teacher/class/subject management, attendance, exams, and results with automatic grades.
+Milestone 9 is complete: the API supports JWT authentication, student/teacher/class/subject management, attendance, exams, results, and fee tracking.
 
 ## Tech stack
 
@@ -86,6 +86,10 @@ Registration, login, and profile routes:
 | PUT | `/api/v1/results/{id}` | ADMIN, TEACHER |
 | GET | `/api/v1/results/student/{studentId}` | ADMIN, TEACHER, that STUDENT |
 | GET | `/api/v1/results/exam/{examId}` | ADMIN, TEACHER |
+| POST | `/api/v1/fees` | ADMIN |
+| GET | `/api/v1/fees?page=1&limit=20&status=UNPAID` | ADMIN |
+| GET | `/api/v1/fees/{id}` | ADMIN |
+| PUT | `/api/v1/fees/{id}` | ADMIN |
 
 The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours.
 
@@ -189,3 +193,15 @@ To enter a result, use `POST /api/v1/results` with an ADMIN or TEACHER bearer to
 ```
 
 The student must belong to the exam's class. Grade is calculated by the API: 80–100 A+, 70–79.99 A, 60–69.99 A-, 50–59.99 B, 40–49.99 C, 33–39.99 D, and below 33 F. Marks accept up to two decimal places. Use `PUT /api/v1/results/{id}` with `{"marks": 72}` to update a result; the grade is recalculated. Result and exam list endpoints default to 20 records per page and accept a `limit` up to 100.
+
+To create a fee, use `POST /api/v1/fees` with an ADMIN bearer token:
+
+```json
+{
+  "student_id": 1,
+  "amount": 1500,
+  "description": "October tuition fee"
+}
+```
+
+Fees default to `UNPAID`. Filter fees with `student_id` and/or `status` query parameters. Update payment status with `PUT /api/v1/fees/{id}` and `{"status":"PAID"}`; when no `payment_date` is supplied, the API sets it to today's date. Setting status to `UNPAID` clears the payment date.
