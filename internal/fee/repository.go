@@ -21,12 +21,12 @@ func (repository *Repository) Create(ctx context.Context, values createInput, pa
 		INSERT INTO fees (student_id, amount, status, payment_date, description)
 		VALUES (
 			$1, $2, $3,
-			CASE WHEN $3 = 'PAID' THEN COALESCE($4::DATE, CURRENT_DATE) ELSE NULL END,
-			$5
+			CASE WHEN $4 THEN $5::DATE ELSE NULL END,
+			$6
 		)
 		RETURNING id, student_id, amount, status,
 			COALESCE(TO_CHAR(payment_date, 'YYYY-MM-DD'), ''), description, created_at, updated_at
-	`, values.StudentID, values.Amount, values.Status, paymentDate, values.Description).Scan(
+	`, values.StudentID, values.Amount, values.Status, values.Status == "PAID", paymentDate, values.Description).Scan(
 		&fee.ID, &fee.StudentID, &fee.Amount, &fee.Status, &fee.PaymentDate,
 		&fee.Description, &fee.CreatedAt, &fee.UpdatedAt,
 	)
@@ -80,12 +80,12 @@ func (repository *Repository) UpdateStatus(ctx context.Context, id int64, status
 	err := repository.database.QueryRow(ctx, `
 		UPDATE fees SET
 			status = $2,
-			payment_date = CASE WHEN $2 = 'PAID' THEN COALESCE($3::DATE, CURRENT_DATE) ELSE NULL END,
+			payment_date = CASE WHEN $3 THEN $4::DATE ELSE NULL END,
 			updated_at = NOW()
 		WHERE id = $1
 		RETURNING id, student_id, amount, status,
 			COALESCE(TO_CHAR(payment_date, 'YYYY-MM-DD'), ''), description, created_at, updated_at
-	`, id, status, paymentDate).Scan(
+	`, id, status, status == "PAID", paymentDate).Scan(
 		&fee.ID, &fee.StudentID, &fee.Amount, &fee.Status, &fee.PaymentDate,
 		&fee.Description, &fee.CreatedAt, &fee.UpdatedAt,
 	)

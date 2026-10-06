@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"strconv"
@@ -72,6 +73,7 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: "UNPAID fees cannot have a payment_date"})
 		return
 	}
+	paymentDate = useSchoolTodayIfNeeded(values.Status, paymentDate)
 
 	fee, err := handler.repository.Create(r.Context(), values, paymentDate)
 	if err != nil {
@@ -144,6 +146,7 @@ func (handler *Handler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: "UNPAID fees cannot have a payment_date"})
 		return
 	}
+	paymentDate = useSchoolTodayIfNeeded(values.Status, paymentDate)
 	fee, err := handler.repository.UpdateStatus(r.Context(), id, values.Status, paymentDate)
 	if err != nil {
 		writeError(w, err)
@@ -175,10 +178,32 @@ func parsePaymentDate(value string) (*time.Time, error) {
 	if err != nil || date.Format(time.DateOnly) != value {
 		return nil, badRequestError{message: "payment_date must use YYYY-MM-DD format"}
 	}
-	if value > time.Now().UTC().Format(time.DateOnly) {
+	if value > schoolToday() {
 		return nil, badRequestError{message: "payment_date cannot be in the future"}
 	}
 	return &date, nil
+}
+
+func schoolToday() string {
+	location, err := time.LoadLocation("Asia/Dhaka")
+	if err == nil {
+		return time.Now().In(location).Format(time.DateOnly)
+	}
+	return time.Now().Format(time.DateOnly)
+}
+
+func useSchoolTodayIfNeeded(status string, paymentDate *time.Time) *time.Time {
+	if status != "PAID" || paymentDate != nil {
+		return paymentDate
+	}
+	location, err := time.LoadLocation("Asia/Dhaka")
+	if err != nil {
+		log.Printf("load Asia/Dhaka timezone: %v", err)
+		location = time.Local
+	}
+	now := time.Now().In(location)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, location)
+	return &today
 }
 
 func validStatus(status string) bool { return status == "PAID" || status == "UNPAID" }
