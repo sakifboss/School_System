@@ -8,9 +8,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"school-management/internal/auth"
+	"school-management/internal/classroom"
 	"school-management/internal/config"
 	"school-management/internal/database"
 	"school-management/internal/student"
+	"school-management/internal/subject"
 	"school-management/internal/teacher"
 )
 
@@ -40,6 +42,10 @@ func main() {
 	student.RegisterRoutes(router, studentHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
 	teacherHandler := teacher.NewHandler(teacher.NewRepository(db))
 	teacher.RegisterRoutes(router, teacherHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
+	classHandler := classroom.NewHandler(classroom.NewRepository(db))
+	classroom.RegisterRoutes(router, classHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
+	subjectHandler := subject.NewHandler(subject.NewRepository(db))
+	subject.RegisterRoutes(router, subjectHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
 
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

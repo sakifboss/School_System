@@ -4,7 +4,7 @@ A small, beginner-friendly school management system built as a monolithic REST A
 
 ## Current status
 
-Milestone 5 is complete: the API supports JWT authentication and CRUD endpoints for students and teachers.
+Milestone 6 is complete: the API supports JWT authentication and CRUD endpoints for students, teachers, classes, and subjects.
 
 ## Tech stack
 
@@ -66,6 +66,16 @@ Registration, login, and profile routes:
 | GET | `/api/v1/teachers/{id}` | ADMIN |
 | PUT | `/api/v1/teachers/{id}` | ADMIN |
 | DELETE | `/api/v1/teachers/{id}` | ADMIN |
+| POST | `/api/v1/classes` | ADMIN |
+| GET | `/api/v1/classes?page=1&limit=20` | ADMIN, TEACHER, STUDENT |
+| GET | `/api/v1/classes/{id}` | ADMIN, TEACHER, STUDENT |
+| PUT | `/api/v1/classes/{id}` | ADMIN |
+| DELETE | `/api/v1/classes/{id}` | ADMIN |
+| POST | `/api/v1/subjects` | ADMIN |
+| GET | `/api/v1/subjects?page=1&limit=20` | ADMIN, TEACHER, STUDENT |
+| GET | `/api/v1/subjects/{id}` | ADMIN, TEACHER, STUDENT |
+| PUT | `/api/v1/subjects/{id}` | ADMIN |
+| DELETE | `/api/v1/subjects/{id}` | ADMIN |
 
 The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours.
 
@@ -115,3 +125,22 @@ To create a teacher, use `POST /api/v1/teachers` with an ADMIN bearer token and:
 ```
 
 Teacher account records are managed separately from login credentials at this stage; teacher login provisioning is not included yet.
+
+To create a class, use `POST /api/v1/classes` with an ADMIN bearer token:
+
+```json
+{
+  "name": "Class 6",
+  "section": "A"
+}
+```
+
+To create a subject, use `POST /api/v1/subjects` with an ADMIN bearer token:
+
+```json
+{
+  "name": "Mathematics"
+}
+```
+
+Both list routes default to 20 records per page and accept a `limit` up to 100. A class cannot be deleted while an exam uses it, and a subject cannot be deleted while a result uses it.
