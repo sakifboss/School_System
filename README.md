@@ -4,7 +4,7 @@ A small, beginner-friendly school management system built as a monolithic REST A
 
 ## Current status
 
-Milestone 4 is complete: the API connects to PostgreSQL, supports JWT authentication, and provides student CRUD endpoints.
+Milestone 5 is complete: the API supports JWT authentication and CRUD endpoints for students and teachers.
 
 ## Tech stack
 
@@ -61,6 +61,11 @@ Registration, login, and profile routes:
 | GET | `/api/v1/students/{id}` | ADMIN, TEACHER |
 | PUT | `/api/v1/students/{id}` | ADMIN |
 | DELETE | `/api/v1/students/{id}` | ADMIN |
+| POST | `/api/v1/teachers` | ADMIN |
+| GET | `/api/v1/teachers?page=1&limit=20` | ADMIN |
+| GET | `/api/v1/teachers/{id}` | ADMIN |
+| PUT | `/api/v1/teachers/{id}` | ADMIN |
+| DELETE | `/api/v1/teachers/{id}` | ADMIN |
 
 The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours.
 
@@ -96,3 +101,17 @@ Student routes require the bearer token. To create a student, use `POST /api/v1/
 ```
 
 `date_of_birth` and `class_id` are optional. Listing students defaults to 20 records; use `page` and `limit` to paginate, with a maximum limit of 100. `PUT` accepts the same fields as `POST` and replaces the student values.
+
+To create a teacher, use `POST /api/v1/teachers` with an ADMIN bearer token and:
+
+```json
+{
+  "teacher_id": "TCH-001",
+  "name": "Rahim Uddin",
+  "email": "rahim@example.com",
+  "phone": "01800000000",
+  "subject": "Mathematics"
+}
+```
+
+Teacher account records are managed separately from login credentials at this stage; teacher login provisioning is not included yet.

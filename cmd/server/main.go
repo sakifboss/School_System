@@ -11,6 +11,7 @@ import (
 	"school-management/internal/config"
 	"school-management/internal/database"
 	"school-management/internal/student"
+	"school-management/internal/teacher"
 )
 
 func main() {
@@ -37,6 +38,8 @@ func main() {
 	authHandler.RegisterRoutes(router)
 	studentHandler := student.NewHandler(student.NewRepository(db))
 	student.RegisterRoutes(router, studentHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
+	teacherHandler := teacher.NewHandler(teacher.NewRepository(db))
+	teacher.RegisterRoutes(router, teacherHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
 
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
