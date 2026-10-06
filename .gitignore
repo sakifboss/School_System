@@ -1,0 +1,12 @@
+# Build output
+/bin/
+/coverage.out
+
+# Local environment files
+.env
+
+# Editor and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
