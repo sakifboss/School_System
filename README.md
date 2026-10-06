@@ -4,7 +4,7 @@ A small, beginner-friendly school management system built as a monolithic REST A
 
 ## Current status
 
-Milestone 9 is complete: the API supports JWT authentication, student/teacher/class/subject management, attendance, exams, results, and fee tracking.
+Milestone 10 is complete: the API supports JWT authentication, student/teacher/class/subject management, attendance, exams, results, fee tracking, and notices.
 
 ## Tech stack
 
@@ -90,6 +90,9 @@ Registration, login, and profile routes:
 | GET | `/api/v1/fees?page=1&limit=20&status=UNPAID` | ADMIN |
 | GET | `/api/v1/fees/{id}` | ADMIN |
 | PUT | `/api/v1/fees/{id}` | ADMIN |
+| POST | `/api/v1/notices` | ADMIN |
+| GET | `/api/v1/notices?page=1&limit=20` | ADMIN, TEACHER, STUDENT |
+| GET | `/api/v1/notices/{id}` | ADMIN, TEACHER, STUDENT |
 
 The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours.
 
@@ -205,3 +208,14 @@ To create a fee, use `POST /api/v1/fees` with an ADMIN bearer token:
 ```
 
 Fees default to `UNPAID`. Filter fees with `student_id` and/or `status` query parameters. Update payment status with `PUT /api/v1/fees/{id}` and `{"status":"PAID"}`; when no `payment_date` is supplied, the API sets it to today's date. Setting status to `UNPAID` clears the payment date.
+
+To publish a notice, send `POST /api/v1/notices` with an ADMIN bearer token:
+
+```json
+{
+  "title": "School holiday",
+  "content": "The school will be closed on Friday."
+}
+```
+
+Authenticated admins, teachers, and students can view notices with `GET /api/v1/notices`; newest notices appear first. Use `GET /api/v1/notices/{id}` to retrieve one notice.
