@@ -1,17 +1,33 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
-	"os"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"school-management/internal/config"
+	"school-management/internal/database"
 )
 
 func main() {
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
+	appConfig, err := config.Load()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	startupContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	db, err := database.Open(startupContext, appConfig.DatabaseURL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+
+	if err := database.Migrate(startupContext, db); err != nil {
+		log.Fatal(err)
 	}
 
 	router := chi.NewRouter()
@@ -21,7 +37,7 @@ func main() {
 		_, _ = w.Write([]byte(`{"data":{"status":"ok"}}`))
 	})
 
-	address := ":" + port
+	address := ":" + appConfig.Port
 	log.Printf("School Management API listening on %s", address)
 	if err := http.ListenAndServe(address, router); err != nil {
 		log.Fatal(err)

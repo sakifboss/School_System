@@ -1,6 +1,7 @@
 # Build output
 /bin/
 /coverage.out
+/.cache/
 
 # Local environment files
 .env
