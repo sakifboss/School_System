@@ -37,6 +37,14 @@ func (h *Handler) RegisterRoutes(router chi.Router) {
 	})
 }
 
+func (h *Handler) AuthenticationMiddleware() func(http.Handler) http.Handler {
+	return h.tokenizer.Authenticate
+}
+
+func (h *Handler) RequireRoles(roles ...string) func(http.Handler) http.Handler {
+	return h.tokenizer.RequireRoles(roles...)
+}
+
 type registerRequest struct {
 	Name     string `json:"name"`
 	Email    string `json:"email"`

@@ -4,7 +4,7 @@ A small, beginner-friendly school management system built as a monolithic REST A
 
 ## Current status
 
-Milestone 3 is complete: the API connects to PostgreSQL, applies versioned SQL migrations at startup, and supports JWT authentication.
+Milestone 4 is complete: the API connects to PostgreSQL, supports JWT authentication, and provides student CRUD endpoints.
 
 ## Tech stack
 
@@ -56,6 +56,11 @@ Registration, login, and profile routes:
 | POST | `/api/v1/auth/register` | Public |
 | POST | `/api/v1/auth/login` | Public |
 | GET | `/api/v1/me` | Bearer token |
+| POST | `/api/v1/students` | ADMIN |
+| GET | `/api/v1/students?page=1&limit=20` | ADMIN, TEACHER |
+| GET | `/api/v1/students/{id}` | ADMIN, TEACHER |
+| PUT | `/api/v1/students/{id}` | ADMIN |
+| DELETE | `/api/v1/students/{id}` | ADMIN |
 
 The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours.
 
@@ -74,3 +79,20 @@ The register and login success response includes `data.user` and `data.token`. T
 ```text
 Authorization: Bearer <token>
 ```
+
+Student routes require the bearer token. To create a student, use `POST /api/v1/students` with:
+
+```json
+{
+  "student_id": "STU-001",
+  "name": "Samira Rahman",
+  "email": "samira@example.com",
+  "phone": "01700000000",
+  "date_of_birth": "2012-05-10",
+  "gender": "Female",
+  "address": "Dhaka",
+  "class_id": null
+}
+```
+
+`date_of_birth` and `class_id` are optional. Listing students defaults to 20 records; use `page` and `limit` to paginate, with a maximum limit of 100. `PUT` accepts the same fields as `POST` and replaces the student values.

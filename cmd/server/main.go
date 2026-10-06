@@ -10,6 +10,7 @@ import (
 	"school-management/internal/auth"
 	"school-management/internal/config"
 	"school-management/internal/database"
+	"school-management/internal/student"
 )
 
 func main() {
@@ -34,6 +35,8 @@ func main() {
 	router := chi.NewRouter()
 	authHandler := auth.NewHandler(db, appConfig.JWTSecret)
 	authHandler.RegisterRoutes(router)
+	studentHandler := student.NewHandler(student.NewRepository(db))
+	student.RegisterRoutes(router, studentHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
 
 	router.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
