@@ -16,7 +16,7 @@ Milestone 11 is complete: the API supports JWT authentication, student/teacher/c
 
 ## Web app (first frontend step)
 
-The Next.js frontend currently includes the Admin login and dashboard. Install Node.js (version 20.9 or newer), then from PowerShell run:
+The Next.js frontend currently includes the Admin login, dashboard, and student list/create page. Install Node.js (version 20.9 or newer), then from PowerShell run:
 
 ```powershell
 cd web

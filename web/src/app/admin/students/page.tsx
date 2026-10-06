@@ -1,0 +1,160 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { apiRequest } from "@/lib/api";
+
+type Student = {
+  id: number;
+  student_id: string;
+  name: string;
+  email: string;
+  phone: string;
+  date_of_birth: string;
+  gender: string;
+  address: string;
+  class_id: number;
+};
+type SchoolClass = { id: number; name: string; section: string };
+type StudentsResponse = { data: { students: Student[]; page: number; limit: number } };
+type ClassesResponse = { data: { classes: SchoolClass[] } };
+type CreatedStudentResponse = { data: Student };
+
+const emptyForm = { student_id: "", name: "", email: "", phone: "", date_of_birth: "", gender: "", address: "", class_id: "" };
+
+export default function AdminStudentsPage() {
+  const router = useRouter();
+  const [token, setToken] = useState("");
+  const [students, setStudents] = useState<Student[]>([]);
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [search, setSearch] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const loadPage = useCallback(async (accessToken: string) => {
+    setLoading(true);
+    try {
+      const [studentResponse, classResponse] = await Promise.all([
+        apiRequest<StudentsResponse>("/api/v1/students?page=1&limit=100", accessToken),
+        apiRequest<ClassesResponse>("/api/v1/classes?page=1&limit=100", accessToken),
+      ]);
+      setStudents(studentResponse.data.students);
+      setClasses(classResponse.data.classes);
+      setError("");
+    } catch (requestError) {
+      const message = requestError instanceof Error ? requestError.message : "Could not load student records.";
+      if (message.includes("token") || message.includes("authentication")) {
+        sessionStorage.removeItem("school_token");
+        sessionStorage.removeItem("school_user");
+        router.replace("/login");
+        return;
+      }
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    const savedToken = sessionStorage.getItem("school_token");
+    if (!savedToken) { router.replace("/login"); return; }
+    setToken(savedToken);
+    void loadPage(savedToken);
+  }, [loadPage, router]);
+
+  const filteredStudents = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return students;
+    return students.filter((student) => [student.student_id, student.name, student.email, student.phone].some((value) => value.toLowerCase().includes(term)));
+  }, [students, search]);
+
+  async function createStudent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      await apiRequest<CreatedStudentResponse>("/api/v1/students", token, {
+        method: "POST",
+        body: JSON.stringify({
+          student_id: form.student_id,
+          name: form.name,
+          email: form.email,
+          phone: form.phone,
+          date_of_birth: form.date_of_birth,
+          gender: form.gender,
+          address: form.address,
+          class_id: form.class_id ? Number(form.class_id) : null,
+        }),
+      });
+      setForm(emptyForm);
+      setShowForm(false);
+      setSuccess("Student added successfully.");
+      await loadPage(token);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not add student.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function signOut() {
+    sessionStorage.removeItem("school_token");
+    sessionStorage.removeItem("school_user");
+    router.replace("/login");
+  }
+
+  function className(classID: number) {
+    const selectedClass = classes.find((item) => item.id === classID);
+    return selectedClass ? `${selectedClass.name}${selectedClass.section ? ` - ${selectedClass.section}` : ""}` : "Not assigned";
+  }
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand"><span className="brand-mark">S</span><span>SchoolDesk</span></div>
+        <div className="nav-label">Workspace</div>
+        <nav>
+          <Link className="nav-item" href="/admin/dashboard"><span className="nav-icon">▦</span>Overview</Link>
+          <Link className="nav-item active" href="/admin/students"><span className="nav-icon">♙</span>Students</Link>
+        </nav>
+        <div className="sidebar-bottom">School Management System<br />Admin workspace</div>
+      </aside>
+      <main className="main-panel">
+        <header className="topbar"><span className="topbar-title">Admin / Students</span><div className="user-chip"><span className="avatar">A</span><span>Administrator</span><button className="logout-button" onClick={signOut}>Sign out</button></div></header>
+        <section className="content">
+          <div className="students-heading">
+            <div><span className="eyebrow">School records</span><h1 className="page-title">Students</h1><p className="page-subtitle">View and manage student profiles.</p></div>
+            <button className="add-button" onClick={() => { setShowForm((value) => !value); setError(""); setSuccess(""); }}>{showForm ? "Close form" : "+ Add student"}</button>
+          </div>
+          {error && <div className="form-error" role="alert">{error}</div>}
+          {success && <div className="form-success" role="status">{success}</div>}
+          {showForm && <form className="panel student-form" onSubmit={createStudent}>
+            <div className="panel-heading"><h2 className="panel-title">Add a student</h2><span className="panel-note">Fields marked * are required</span></div>
+            <div className="student-form-grid">
+              <label className="field"><span>Student ID *</span><input required maxLength={50} value={form.student_id} onChange={(event) => setForm({ ...form, student_id: event.target.value })} placeholder="STU-002" /></label>
+              <label className="field"><span>Full name *</span><input required maxLength={150} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Student name" /></label>
+              <label className="field"><span>Email *</span><input required type="email" maxLength={255} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} placeholder="student@school.edu" /></label>
+              <label className="field"><span>Phone</span><input maxLength={30} value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="01XXXXXXXXX" /></label>
+              <label className="field"><span>Date of birth</span><input type="date" value={form.date_of_birth} onChange={(event) => setForm({ ...form, date_of_birth: event.target.value })} /></label>
+              <label className="field"><span>Gender</span><select value={form.gender} onChange={(event) => setForm({ ...form, gender: event.target.value })}><option value="">Choose gender</option><option>Female</option><option>Male</option><option>Other</option></select></label>
+              <label className="field"><span>Class</span><select value={form.class_id} onChange={(event) => setForm({ ...form, class_id: event.target.value })}><option value="">Not assigned</option>{classes.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name}{schoolClass.section ? ` - ${schoolClass.section}` : ""}</option>)}</select></label>
+              <label className="field"><span>Address</span><input maxLength={2000} value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} placeholder="Address" /></label>
+            </div>
+            <div className="student-form-actions"><button className="secondary-button" type="button" onClick={() => { setShowForm(false); setForm(emptyForm); }}>Cancel</button><button className="add-button" type="submit" disabled={saving}>{saving ? "Saving…" : "Save student"}</button></div>
+          </form>}
+          <section className="panel student-list-panel">
+            <div className="student-list-heading"><div><h2 className="panel-title">All students</h2><span className="panel-note">{students.length} shown · first 100 records</span></div><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search students" aria-label="Search students" /></div>
+            {loading ? <div className="empty-state">Loading students…</div> : filteredStudents.length === 0 ? <div className="empty-state">{search ? "No students match your search." : "No students yet. Add the first student to get started."}</div> : <div className="table-scroll"><table className="student-table"><thead><tr><th>Student</th><th>Student ID</th><th>Class</th><th>Phone</th><th>Email</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><div className="student-name-cell"><span className="student-avatar">{student.name.slice(0, 1).toUpperCase()}</span><span>{student.name}</span></div></td><td><span className="id-badge">{student.student_id}</span></td><td>{className(student.class_id)}</td><td>{student.phone || "—"}</td><td>{student.email}</td></tr>)}</tbody></table></div>}
+          </section>
+        </section>
+      </main>
+    </div>
+  );
+}
