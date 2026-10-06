@@ -2,6 +2,10 @@
 /bin/
 /coverage.out
 /.cache/
+/web/node_modules/
+/web/.next/
+/web/out/
+/web/.env.local
 
 # Local environment files
 .env

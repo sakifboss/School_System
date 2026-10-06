@@ -14,6 +14,19 @@ Milestone 11 is complete: the API supports JWT authentication, student/teacher/c
 - JWT authentication and bcrypt password hashing (Milestone 3)
 - Next.js, TypeScript, and Tailwind CSS (planned)
 
+## Web app (first frontend step)
+
+The Next.js frontend currently includes the Admin login and dashboard. Install Node.js (version 20.9 or newer), then from PowerShell run:
+
+```powershell
+cd web
+Copy-Item .env.local.example .env.local
+npm install
+npm run dev
+```
+
+Keep the Go API running on port `8080`, then open `http://localhost:3000`. The Next.js development server proxies `/api/v1` requests to the backend. Sign in with the Admin account created earlier.
+
 ## Run the API
 
 Install Go 1.26 or newer and Docker Desktop. Copy `.env.example` to `.env`, then start PostgreSQL:
