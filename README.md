@@ -16,7 +16,7 @@ API milestones 1–11 are complete, including JWT authentication, student/teache
 
 ## Web app
 
-The Next.js frontend currently includes the Admin login, dashboard, student and teacher list/create pages, and class CRUD. Install Node.js (version 20.9 or newer), then from PowerShell run:
+The Next.js frontend currently includes Admin login/dashboard and management pages for students, teachers, and classes, plus student signup and a linked-student dashboard. Install Node.js (version 20.9 or newer), then from PowerShell run:
 
 ```powershell
 cd web
@@ -72,7 +72,9 @@ Registration, login, and profile routes:
 | POST | `/api/v1/students` | ADMIN |
 | GET | `/api/v1/students?page=1&limit=20` | ADMIN, TEACHER |
 | GET | `/api/v1/students/{id}` | ADMIN, TEACHER |
+| GET | `/api/v1/student-accounts` | ADMIN |
 | PUT | `/api/v1/students/{id}` | ADMIN |
+| PUT | `/api/v1/students/{id}/account` | ADMIN |
 | DELETE | `/api/v1/students/{id}` | ADMIN |
 | POST | `/api/v1/teachers` | ADMIN |
 | GET | `/api/v1/teachers?page=1&limit=20` | ADMIN |
@@ -107,8 +109,11 @@ Registration, login, and profile routes:
 | GET | `/api/v1/notices?page=1&limit=20` | ADMIN, TEACHER, STUDENT |
 | GET | `/api/v1/notices/{id}` | ADMIN, TEACHER, STUDENT |
 | GET | `/api/v1/dashboard/admin` | ADMIN |
+| GET | `/api/v1/dashboard/student` | linked STUDENT |
 
 The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours.
+
+Students can create an account from `/register` after the school Admin account exists. The Admin must create the student's school record, then link the registered login from the Students page. The login email must match the school record email, and the Admin should confirm the student's identity before linking. Until linked, the student dashboard shows a pending message. A linked student can view only their own dashboard, attendance, and results.
 
 Example registration body:
 

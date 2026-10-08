@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"school-management/internal/auth"
 )
 
 type Handler struct {
@@ -42,12 +43,68 @@ func RegisterRoutes(
 ) {
 	adminOnly := requireRoles("ADMIN")
 	canViewStudents := requireRoles("ADMIN", "TEACHER")
+	studentOnly := requireRoles("STUDENT")
 
 	router.With(authenticate, adminOnly).Post("/api/v1/students", handler.Create)
+	router.With(authenticate, adminOnly).Get("/api/v1/student-accounts", handler.ListAvailableAccounts)
 	router.With(authenticate, canViewStudents).Get("/api/v1/students", handler.List)
 	router.With(authenticate, canViewStudents).Get("/api/v1/students/{id}", handler.Get)
 	router.With(authenticate, adminOnly).Put("/api/v1/students/{id}", handler.Update)
+	router.With(authenticate, adminOnly).Put("/api/v1/students/{id}/account", handler.LinkAccount)
 	router.With(authenticate, adminOnly).Delete("/api/v1/students/{id}", handler.Delete)
+	router.With(authenticate, studentOnly).Get("/api/v1/dashboard/student", handler.Dashboard)
+}
+
+func (handler *Handler) ListAvailableAccounts(w http.ResponseWriter, r *http.Request) {
+	accounts, err := handler.repository.ListAvailableAccounts(r.Context())
+	if err != nil {
+		writeStudentError(w, err)
+		return
+	}
+	writeStudentData(w, http.StatusOK, map[string]any{"accounts": accounts})
+}
+
+func (handler *Handler) LinkAccount(w http.ResponseWriter, r *http.Request) {
+	studentID, ok := studentIDFromRequest(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var values linkAccountInput
+	if err := decoder.Decode(&values); err != nil {
+		writeStudentError(w, invalidRequest(fmt.Errorf("request body must be valid JSON")))
+		return
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeStudentError(w, invalidRequest(fmt.Errorf("request body must contain one JSON object")))
+		return
+	}
+	if values.UserID < 1 {
+		writeStudentError(w, invalidRequest(fmt.Errorf("user_id must be a positive integer")))
+		return
+	}
+	student, err := handler.repository.LinkAccount(r.Context(), studentID, values.UserID)
+	if err != nil {
+		writeStudentError(w, err)
+		return
+	}
+	writeStudentData(w, http.StatusOK, student)
+}
+
+func (handler *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
+	userID, ok := auth.UserIDFromContext(r.Context())
+	if !ok {
+		writeStudentError(w, invalidRequest(fmt.Errorf("authentication required")))
+		return
+	}
+	dashboard, err := handler.repository.Dashboard(r.Context(), userID)
+	if err != nil {
+		writeStudentError(w, err)
+		return
+	}
+	writeStudentData(w, http.StatusOK, dashboard)
 }
 
 func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -234,6 +291,15 @@ func writeStudentError(w http.ResponseWriter, err error) {
 		message = err.Error()
 	case errors.Is(err, errInvalidReference):
 		status = http.StatusBadRequest
+		message = err.Error()
+	case errors.Is(err, errInvalidStudentAccount):
+		status = http.StatusBadRequest
+		message = err.Error()
+	case errors.Is(err, errAccountConflict):
+		status = http.StatusConflict
+		message = err.Error()
+	case errors.Is(err, errProfileNotLinked):
+		status = http.StatusForbidden
 		message = err.Error()
 	default:
 		var requestError badRequestError

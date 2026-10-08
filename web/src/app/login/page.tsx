@@ -30,12 +30,12 @@ export default function LoginPage() {
       if (!response.ok || !body.data?.token || !body.data.user) {
         throw new Error(body.error?.message ?? "Could not sign in.");
       }
-      if (body.data.user.role !== "ADMIN") {
-        throw new Error("This first dashboard is for Admin accounts. Use an Admin account to sign in.");
+      if (body.data.user.role !== "ADMIN" && body.data.user.role !== "STUDENT") {
+        throw new Error("The Teacher portal is not available yet.");
       }
       sessionStorage.setItem("school_token", body.data.token);
       sessionStorage.setItem("school_user", JSON.stringify(body.data.user));
-      router.replace("/admin/dashboard");
+      router.replace(body.data.user.role === "STUDENT" ? "/student/dashboard" : "/admin/dashboard");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not sign in.");
     } finally {
@@ -51,19 +51,20 @@ export default function LoginPage() {
           <h1>A clearer view of your school.</h1>
           <p>Manage the essentials in one calm, simple workspace built for your school team.</p>
         </div>
-        <div className="login-foot">School Management System · Admin portal</div>
+        <div className="login-foot">School Management System · Student and Admin portal</div>
       </section>
       <section className="login-main">
         <div className="login-form-wrap">
           <span className="eyebrow">Welcome back</span>
           <h2>Sign in to your account</h2>
-          <p className="login-intro">Enter your Admin account details to continue.</p>
+          <p className="login-intro">Sign in with your school account.</p>
           <form onSubmit={submit}>
             <label className="field"><span>Email address</span><input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="admin@school.edu" /></label>
             <label className="field"><span>Password</span><input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" /></label>
             {error && <div className="form-error" role="alert">{error}</div>}
             <button className="primary-button" type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
           </form>
+          <p className="auth-switch">New student? <a href="/register">Create a student account</a></p>
         </div>
       </section>
     </main>

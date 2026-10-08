@@ -16,10 +16,13 @@ type Student = {
   gender: string;
   address: string;
   class_id: number;
+  account_linked: boolean;
 };
 type SchoolClass = { id: number; name: string; section: string };
+type StudentAccount = { id: number; name: string; email: string; created_at: string };
 type StudentsResponse = { data: { students: Student[]; page: number; limit: number } };
 type ClassesResponse = { data: { classes: SchoolClass[] } };
+type AccountsResponse = { data: { accounts: StudentAccount[] } };
 type CreatedStudentResponse = { data: Student };
 
 const emptyForm = { student_id: "", name: "", email: "", phone: "", date_of_birth: "", gender: "", address: "", class_id: "" };
@@ -29,23 +32,29 @@ export default function AdminStudentsPage() {
   const token = useRef("");
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [accounts, setAccounts] = useState<StudentAccount[]>([]);
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const [linkingStudent, setLinkingStudent] = useState<Student | null>(null);
+  const [selectedAccountID, setSelectedAccountID] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [linking, setLinking] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
   const loadPage = useCallback(async (accessToken: string) => {
     await Promise.resolve();
     try {
-      const [studentResponse, classResponse] = await Promise.all([
+      const [studentResponse, classResponse, accountResponse] = await Promise.all([
         apiRequest<StudentsResponse>("/api/v1/students?page=1&limit=100", accessToken),
         apiRequest<ClassesResponse>("/api/v1/classes?page=1&limit=100", accessToken),
+        apiRequest<AccountsResponse>("/api/v1/student-accounts", accessToken),
       ]);
       setStudents(studentResponse.data.students);
       setClasses(classResponse.data.classes);
+      setAccounts(accountResponse.data.accounts);
       setError("");
     } catch (requestError) {
       const message = requestError instanceof Error ? requestError.message : "Could not load student records.";
@@ -107,6 +116,28 @@ export default function AdminStudentsPage() {
     }
   }
 
+  async function linkStudentAccount() {
+    if (!linkingStudent || !selectedAccountID) return;
+    setLinking(true);
+    setError("");
+    setSuccess("");
+    try {
+      await apiRequest(`/api/v1/students/${linkingStudent.id}/account`, token.current, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: Number(selectedAccountID) }),
+      });
+      setLinkingStudent(null);
+      setSelectedAccountID("");
+      setSuccess(`Login linked to ${linkingStudent.name}.`);
+      await loadPage(token.current);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not link this login.");
+    } finally {
+      setLinking(false);
+    }
+  }
+
   function signOut() {
     sessionStorage.removeItem("school_token");
     sessionStorage.removeItem("school_user");
@@ -140,6 +171,16 @@ export default function AdminStudentsPage() {
           </div>
           {error && <div className="form-error" role="alert">{error}</div>}
           {success && <div className="form-success" role="status">{success}</div>}
+          {linkingStudent && <div className="link-modal-overlay"><section className="panel link-modal" role="dialog" aria-modal="true" aria-labelledby="link-title">
+            <span className="eyebrow">Student access</span>
+            <h2 className="panel-title" id="link-title">Link login to {linkingStudent.name}</h2>
+            <p className="page-subtitle">Select the student login with the same email address: <strong>{linkingStudent.email}</strong>.</p>
+            <p className="pending-help">Only link this account after confirming the student’s identity with the school. The email address must match.</p>
+            <label className="field"><span>Unlinked student login</span><select value={selectedAccountID} onChange={(event) => setSelectedAccountID(event.target.value)}><option value="">Choose an account</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name} · {account.email}</option>)}</select></label>
+            {accounts.length === 0 && <div className="empty-state">There are no unlinked student logins yet. The student must create an account first.</div>}
+            {error && <div className="form-error" role="alert">{error}</div>}
+            <div className="student-form-actions"><button className="secondary-button" onClick={() => { setLinkingStudent(null); setSelectedAccountID(""); }}>Cancel</button><button className="add-button" disabled={linking || !selectedAccountID} onClick={() => void linkStudentAccount()}>{linking ? "Linking…" : "Link account"}</button></div>
+          </section></div>}
           {showForm && <form className="panel student-form" onSubmit={createStudent}>
             <div className="panel-heading"><h2 className="panel-title">Add a student</h2><span className="panel-note">Fields marked * are required</span></div>
             <div className="student-form-grid">
@@ -156,7 +197,7 @@ export default function AdminStudentsPage() {
           </form>}
           <section className="panel student-list-panel">
             <div className="student-list-heading"><div><h2 className="panel-title">All students</h2><span className="panel-note">{students.length} shown · first 100 records</span></div><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search students" aria-label="Search students" /></div>
-            {loading ? <div className="empty-state">Loading students…</div> : filteredStudents.length === 0 ? <div className="empty-state">{search ? "No students match your search." : "No students yet. Add the first student to get started."}</div> : <div className="table-scroll"><table className="student-table"><thead><tr><th>Student</th><th>Student ID</th><th>Class</th><th>Phone</th><th>Email</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><div className="student-name-cell"><span className="student-avatar">{student.name.slice(0, 1).toUpperCase()}</span><span>{student.name}</span></div></td><td><span className="id-badge">{student.student_id}</span></td><td>{className(student.class_id)}</td><td>{student.phone || "—"}</td><td>{student.email}</td></tr>)}</tbody></table></div>}
+            {loading ? <div className="empty-state">Loading students…</div> : filteredStudents.length === 0 ? <div className="empty-state">{search ? "No students match your search." : "No students yet. Add the first student to get started."}</div> : <div className="table-scroll"><table className="student-table"><thead><tr><th>Student</th><th>Student ID</th><th>Class</th><th>Phone</th><th>Email</th><th>Login</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><div className="student-name-cell"><span className="student-avatar">{student.name.slice(0, 1).toUpperCase()}</span><span>{student.name}</span></div></td><td><span className="id-badge">{student.student_id}</span></td><td>{className(student.class_id)}</td><td>{student.phone || "—"}</td><td>{student.email}</td><td>{student.account_linked ? <span className="id-badge">Linked</span> : <button className="table-action" onClick={() => { setLinkingStudent(student); setSelectedAccountID(""); setError(""); }}>Link login</button>}</td></tr>)}</tbody></table></div>}
           </section>
         </section>
       </main>
