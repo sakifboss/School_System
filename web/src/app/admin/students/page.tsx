@@ -82,6 +82,7 @@ export default function AdminStudentsPage() {
     try {
       await apiRequest<CreatedStudentResponse>("/api/v1/students", token, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           student_id: form.student_id,
           name: form.name,
@@ -124,6 +125,7 @@ export default function AdminStudentsPage() {
           <Link className="nav-item" href="/admin/dashboard"><span className="nav-icon">▦</span>Overview</Link>
           <Link className="nav-item active" href="/admin/students"><span className="nav-icon">♙</span>Students</Link>
           <Link className="nav-item" href="/admin/teachers"><span className="nav-icon">♧</span>Teachers</Link>
+          <Link className="nav-item" href="/admin/classes"><span className="nav-icon">▤</span>Classes</Link>
         </nav>
         <div className="sidebar-bottom">School Management System<br />Admin workspace</div>
       </aside>

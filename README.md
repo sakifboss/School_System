@@ -4,7 +4,7 @@ A small, beginner-friendly school management system built as a monolithic REST A
 
 ## Current status
 
-Milestone 11 is complete: the API supports JWT authentication, student/teacher/class/subject management, attendance, exams, results, fee tracking, notices, and an admin dashboard summary.
+API milestones 1–11 are complete, including JWT authentication, student/teacher/class/subject management, attendance, exams, results, fee tracking, notices, and the Admin dashboard API. The Next.js frontend is in progress.
 
 ## Tech stack
 
@@ -12,11 +12,11 @@ Milestone 11 is complete: the API supports JWT authentication, student/teacher/c
 - Chi router
 - PostgreSQL and pgx
 - JWT authentication and bcrypt password hashing (Milestone 3)
-- Next.js, TypeScript, and Tailwind CSS (planned)
+- Next.js, TypeScript, and Tailwind CSS (frontend in progress)
 
-## Web app (first frontend step)
+## Web app
 
-The Next.js frontend currently includes the Admin login, dashboard, student list/create page, and teacher list/create page. Install Node.js (version 20.9 or newer), then from PowerShell run:
+The Next.js frontend currently includes the Admin login, dashboard, student and teacher list/create pages, and class CRUD. Install Node.js (version 20.9 or newer), then from PowerShell run:
 
 ```powershell
 cd web
