@@ -94,7 +94,7 @@ export default function StudentDashboardPage() {
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark">S</span><span>SchoolDesk</span></div>
         <div className="nav-label">My school</div>
-        <nav><Link className="nav-item active" href="/student/dashboard"><span className="nav-icon">▦</span>Overview</Link></nav>
+        <nav><Link className="nav-item active" href="/student/dashboard"><span className="nav-icon">▦</span>Overview</Link><Link className="nav-item" href="/student/attendance"><span className="nav-icon">✓</span>Attendance</Link><Link className="nav-item" href="/student/results"><span className="nav-icon">◷</span>Results</Link></nav>
         <div className="sidebar-bottom">Student portal<br />Your school information</div>
       </aside>
       <main className="main-panel">
@@ -111,7 +111,7 @@ export default function StudentDashboardPage() {
           </div>
           <div className="dashboard-lower">
             <section className="panel">
-              <div className="panel-heading"><h2 className="panel-title">Recent results</h2><span className="panel-note">Latest marks</span></div>
+              <div className="panel-heading"><h2 className="panel-title">Recent results</h2><Link className="panel-link" href="/student/results">View all</Link></div>
               {dashboard.recent_results.length === 0 ? <div className="empty-state">No results have been entered yet.</div> : <div className="table-scroll"><table className="student-table"><thead><tr><th>Exam</th><th>Subject</th><th>Marks</th><th>Grade</th></tr></thead><tbody>{dashboard.recent_results.map((result, index) => <tr key={`${result.exam_name}-${result.subject}-${index}`}><td>{result.exam_name}</td><td>{result.subject}</td><td>{result.marks}</td><td><span className="id-badge">{result.grade}</span></td></tr>)}</tbody></table></div>}
             </section>
             <section className="panel">

@@ -110,5 +110,10 @@ button, input { font: inherit; }
 .student-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .student-stat-text { margin-top: 14px; font-size: 18px; line-height: 1.35; font-weight: 720; overflow-wrap: anywhere; }
 .student-email { font-size: 14px; }
+.student-record-panel { margin-top: 24px; }
+.panel-link { color: var(--green); font-size: 11px; font-weight: 700; text-decoration: none; }
+.attendance-status { border-radius: 5px; padding: 5px 8px; font-size: 10px; font-weight: 700; }
+.attendance-status.present { color: #286545; background: #eff9f2; }
+.attendance-status.absent { color: #9c352d; background: #fff1ef; }
 @media (max-width: 950px) { .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dashboard-lower { grid-template-columns: 1fr; } }
 @media (max-width: 680px) { .app-shell { grid-template-columns: 1fr; } .sidebar { padding: 14px 15px; border-right: 0; border-bottom: 1px solid var(--line); } .sidebar .brand { padding: 0 7px 12px; } .sidebar .nav-label, .sidebar-bottom { display: none; } .sidebar nav { display: flex; overflow-x: auto; } .nav-item { white-space: nowrap; } .topbar { height: 60px; padding: 0 18px; } .content { padding: 28px 18px; } .stats-grid { gap: 10px; } .stat-card { padding: 15px; } .stat-value { font-size: 24px; } .login-screen { grid-template-columns: 1fr; } .login-aside { min-height: 255px; padding: 25px; } .login-copy { padding: 45px 0 15px; } .login-copy h1 { font-size: 34px; } .login-main { padding: 36px 24px 50px; } .students-heading { align-items: flex-start; } .student-list-heading { align-items: flex-start; flex-direction: column; } .student-form-grid { grid-template-columns: 1fr; gap: 0; } .search-input { width: 100%; } }
