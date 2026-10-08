@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -26,7 +26,7 @@ const emptyForm = { student_id: "", name: "", email: "", phone: "", date_of_birt
 
 export default function AdminStudentsPage() {
   const router = useRouter();
-  const [token, setToken] = useState("");
+  const token = useRef("");
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [search, setSearch] = useState("");
@@ -38,7 +38,7 @@ export default function AdminStudentsPage() {
   const [success, setSuccess] = useState("");
 
   const loadPage = useCallback(async (accessToken: string) => {
-    setLoading(true);
+    await Promise.resolve();
     try {
       const [studentResponse, classResponse] = await Promise.all([
         apiRequest<StudentsResponse>("/api/v1/students?page=1&limit=100", accessToken),
@@ -64,8 +64,10 @@ export default function AdminStudentsPage() {
   useEffect(() => {
     const savedToken = sessionStorage.getItem("school_token");
     if (!savedToken) { router.replace("/login"); return; }
-    setToken(savedToken);
-    void loadPage(savedToken);
+    token.current = savedToken;
+    let active = true;
+    queueMicrotask(() => { if (active) void loadPage(savedToken); });
+    return () => { active = false; };
   }, [loadPage, router]);
 
   const filteredStudents = useMemo(() => {
@@ -80,7 +82,7 @@ export default function AdminStudentsPage() {
     setError("");
     setSuccess("");
     try {
-      await apiRequest<CreatedStudentResponse>("/api/v1/students", token, {
+      await apiRequest<CreatedStudentResponse>("/api/v1/students", token.current, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -97,7 +99,7 @@ export default function AdminStudentsPage() {
       setForm(emptyForm);
       setShowForm(false);
       setSuccess("Student added successfully.");
-      await loadPage(token);
+      await loadPage(token.current);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not add student.");
     } finally {

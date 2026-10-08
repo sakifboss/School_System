@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,7 +13,7 @@ const emptyForm = { teacher_id: "", name: "", email: "", phone: "", subject: "" 
 
 export default function AdminTeachersPage() {
   const router = useRouter();
-  const [token, setToken] = useState("");
+  const token = useRef("");
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
@@ -24,7 +24,7 @@ export default function AdminTeachersPage() {
   const [success, setSuccess] = useState("");
 
   const loadTeachers = useCallback(async (accessToken: string) => {
-    setLoading(true);
+    await Promise.resolve();
     try {
       const response = await apiRequest<TeachersResponse>("/api/v1/teachers?page=1&limit=100", accessToken);
       setTeachers(response.data.teachers);
@@ -46,8 +46,10 @@ export default function AdminTeachersPage() {
   useEffect(() => {
     const savedToken = sessionStorage.getItem("school_token");
     if (!savedToken) { router.replace("/login"); return; }
-    setToken(savedToken);
-    void loadTeachers(savedToken);
+    token.current = savedToken;
+    let active = true;
+    queueMicrotask(() => { if (active) void loadTeachers(savedToken); });
+    return () => { active = false; };
   }, [loadTeachers, router]);
 
   const filteredTeachers = useMemo(() => {
@@ -62,7 +64,7 @@ export default function AdminTeachersPage() {
     setError("");
     setSuccess("");
     try {
-      await apiRequest<CreatedTeacherResponse>("/api/v1/teachers", token, {
+      await apiRequest<CreatedTeacherResponse>("/api/v1/teachers", token.current, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
@@ -70,7 +72,7 @@ export default function AdminTeachersPage() {
       setForm(emptyForm);
       setShowForm(false);
       setSuccess("Teacher added successfully.");
-      await loadTeachers(token);
+      await loadTeachers(token.current);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not add teacher.");
     } finally {

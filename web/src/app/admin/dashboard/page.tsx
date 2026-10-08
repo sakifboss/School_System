@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@/lib/api";
@@ -16,19 +16,18 @@ type Dashboard = {
 };
 
 type DashboardResponse = { data: Dashboard };
-type User = { name: string; email: string; role: string };
 
 const dateLabel = (value: string) => new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(value));
 const moneyLabel = (value: number) => new Intl.NumberFormat("en-BD", { style: "currency", currency: "BDT", maximumFractionDigits: 2 }).format(value);
 
 export default function AdminDashboardPage() {
   const router = useRouter();
-  const [token, setToken] = useState("");
-  const [user, setUser] = useState<User | null>(null);
+  const token = useRef("");
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
 
   const loadDashboard = useCallback(async (accessToken: string) => {
+    await Promise.resolve();
     try {
       const response = await apiRequest<DashboardResponse>("/api/v1/dashboard/admin", accessToken);
       setDashboard(response.data);
@@ -47,14 +46,14 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     const savedToken = sessionStorage.getItem("school_token");
-    const savedUser = sessionStorage.getItem("school_user");
-    if (!savedToken || !savedUser) {
+    if (!savedToken || !sessionStorage.getItem("school_user")) {
       router.replace("/login");
       return;
     }
-    setToken(savedToken);
-    try { setUser(JSON.parse(savedUser) as User); } catch { sessionStorage.removeItem("school_user"); }
-    void loadDashboard(savedToken);
+    token.current = savedToken;
+    let active = true;
+    queueMicrotask(() => { if (active) void loadDashboard(savedToken); });
+    return () => { active = false; };
   }, [loadDashboard, router]);
 
   function signOut() {
@@ -64,7 +63,7 @@ export default function AdminDashboardPage() {
   }
 
   if (!dashboard) {
-    return <main className="loading">{error ? <div className="form-error">{error} <button className="logout-button" onClick={() => token && void loadDashboard(token)}>Retry</button></div> : "Loading your dashboard…"}</main>;
+    return <main className="loading">{error ? <div className="form-error">{error} <button className="logout-button" onClick={() => token.current && void loadDashboard(token.current)}>Retry</button></div> : "Loading your dashboard…"}</main>;
   }
 
   const cards = [
@@ -85,11 +84,11 @@ export default function AdminDashboardPage() {
       <main className="main-panel">
         <header className="topbar">
           <span className="topbar-title">Admin / Overview</span>
-          <div className="user-chip"><span className="avatar">{user?.name?.slice(0, 1).toUpperCase() ?? "A"}</span><span>{user?.name ?? "Administrator"}</span><button className="logout-button" onClick={signOut}>Sign out</button></div>
+          <div className="user-chip"><span className="avatar">A</span><span>Administrator</span><button className="logout-button" onClick={signOut}>Sign out</button></div>
         </header>
         <section className="content">
           <span className="eyebrow">School overview</span>
-          <h1 className="page-title">Good to see you, {user?.name?.split(" ")[0] ?? "Admin"}</h1>
+          <h1 className="page-title">School overview</h1>
           <p className="page-subtitle">Here’s a snapshot of what’s happening across your school.</p>
           {error && <div className="form-error" role="alert">{error}</div>}
           <div className="stats-grid">

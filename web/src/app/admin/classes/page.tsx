@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,7 +13,7 @@ const emptyForm = { name: "", section: "" };
 
 export default function AdminClassesPage() {
   const router = useRouter();
-  const [token, setToken] = useState("");
+  const token = useRef("");
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
@@ -25,7 +25,7 @@ export default function AdminClassesPage() {
   const [success, setSuccess] = useState("");
 
   const loadClasses = useCallback(async (accessToken: string) => {
-    setLoading(true);
+    await Promise.resolve();
     try {
       const response = await apiRequest<ClassesResponse>("/api/v1/classes?page=1&limit=100", accessToken);
       setClasses(response.data.classes);
@@ -47,8 +47,10 @@ export default function AdminClassesPage() {
   useEffect(() => {
     const savedToken = sessionStorage.getItem("school_token");
     if (!savedToken) { router.replace("/login"); return; }
-    setToken(savedToken);
-    void loadClasses(savedToken);
+    token.current = savedToken;
+    let active = true;
+    queueMicrotask(() => { if (active) void loadClasses(savedToken); });
+    return () => { active = false; };
   }, [loadClasses, router]);
 
   const filteredClasses = useMemo(() => {
@@ -81,7 +83,7 @@ export default function AdminClassesPage() {
     const isEditing = editingID !== null;
     const path = isEditing ? `/api/v1/classes/${editingID}` : "/api/v1/classes";
     try {
-      await apiRequest<ClassResponse>(path, token, {
+      await apiRequest<ClassResponse>(path, token.current, {
         method: isEditing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
@@ -90,7 +92,7 @@ export default function AdminClassesPage() {
       setEditingID(null);
       setShowForm(false);
       setSuccess(isEditing ? "Class updated successfully." : "Class added successfully.");
-      await loadClasses(token);
+      await loadClasses(token.current);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not save class.");
     } finally {
@@ -103,9 +105,9 @@ export default function AdminClassesPage() {
     setError("");
     setSuccess("");
     try {
-      await apiRequest<{ data: { message: string } }>(`/api/v1/classes/${schoolClass.id}`, token, { method: "DELETE" });
+      await apiRequest<{ data: { message: string } }>(`/api/v1/classes/${schoolClass.id}`, token.current, { method: "DELETE" });
       setSuccess("Class deleted successfully.");
-      await loadClasses(token);
+      await loadClasses(token.current);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not delete class.");
     }

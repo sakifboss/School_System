@@ -6,6 +6,7 @@
 /web/.next/
 /web/out/
 /web/.env.local
+/web/.npm-cache/
 
 # Local environment files
 .env
