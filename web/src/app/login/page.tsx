@@ -30,12 +30,10 @@ export default function LoginPage() {
       if (!response.ok || !body.data?.token || !body.data.user) {
         throw new Error(body.error?.message ?? "Could not sign in.");
       }
-      if (body.data.user.role !== "ADMIN" && body.data.user.role !== "STUDENT") {
-        throw new Error("The Teacher portal is not available yet.");
-      }
       sessionStorage.setItem("school_token", body.data.token);
       sessionStorage.setItem("school_user", JSON.stringify(body.data.user));
-      router.replace(body.data.user.role === "STUDENT" ? "/student/dashboard" : "/admin/dashboard");
+      const destination = body.data.user.role === "STUDENT" ? "/student/dashboard" : body.data.user.role === "TEACHER" ? "/teacher/dashboard" : "/admin/dashboard";
+      router.replace(destination);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not sign in.");
     } finally {
@@ -51,7 +49,7 @@ export default function LoginPage() {
           <h1>A clearer view of your school.</h1>
           <p>Manage the essentials in one calm, simple workspace built for your school team.</p>
         </div>
-        <div className="login-foot">School Management System · Student and Admin portal</div>
+        <div className="login-foot">School Management System · Student, Teacher and Admin portals</div>
       </section>
       <section className="login-main">
         <div className="login-form-wrap">
@@ -64,7 +62,7 @@ export default function LoginPage() {
             {error && <div className="form-error" role="alert">{error}</div>}
             <button className="primary-button" type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
           </form>
-          <p className="auth-switch">New student? <a href="/register">Create a student account</a></p>
+          <p className="auth-switch">Need a school login? <a href="/register">Create an account</a></p>
         </div>
       </section>
     </main>

@@ -16,7 +16,7 @@ API milestones 1–11 are complete, including JWT authentication, student/teache
 
 ## Web app
 
-The Next.js frontend currently includes Admin login/dashboard and management pages for students, teachers, and classes, plus student signup and a linked-student dashboard. Install Node.js (version 20.9 or newer), then from PowerShell run:
+The Next.js frontend includes Admin login/dashboard and management pages, student signup and portal pages, and a Teacher login/dashboard. Install Node.js (version 20.9 or newer), then from PowerShell run:
 
 ```powershell
 cd web
@@ -77,8 +77,10 @@ Registration, login, and profile routes:
 | PUT | `/api/v1/students/{id}/account` | ADMIN |
 | DELETE | `/api/v1/students/{id}` | ADMIN |
 | POST | `/api/v1/teachers` | ADMIN |
+| GET | `/api/v1/teacher-accounts` | ADMIN |
 | GET | `/api/v1/teachers?page=1&limit=20` | ADMIN |
 | GET | `/api/v1/teachers/{id}` | ADMIN |
+| PUT | `/api/v1/teachers/{id}/account` | ADMIN |
 | PUT | `/api/v1/teachers/{id}` | ADMIN |
 | DELETE | `/api/v1/teachers/{id}` | ADMIN |
 | POST | `/api/v1/classes` | ADMIN |
@@ -110,10 +112,13 @@ Registration, login, and profile routes:
 | GET | `/api/v1/notices/{id}` | ADMIN, TEACHER, STUDENT |
 | GET | `/api/v1/dashboard/admin` | ADMIN |
 | GET | `/api/v1/dashboard/student` | linked STUDENT |
+| GET | `/api/v1/dashboard/teacher` | linked TEACHER |
 
 The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours.
 
 Students can create an account from `/register` after the school Admin account exists. The Admin must create the student's school record, then link the registered login from the Students page. The login email must match the school record email, and the Admin should confirm the student's identity before linking. Until linked, the student dashboard shows a pending message. A linked student can view only their own dashboard, attendance, and results.
+
+To create a Teacher login, first add the teacher record. The teacher registers from `/register` using the email on that record. The Admin then opens Teachers and links the matching account; this changes the account role to TEACHER. The teacher must sign out and sign in again to receive a Teacher token. Teacher records are not assigned to individual classes yet, so the Teacher dashboard shows school-wide class and student totals.
 
 Example registration body:
 
@@ -160,7 +165,7 @@ To create a teacher, use `POST /api/v1/teachers` with an ADMIN bearer token and:
 }
 ```
 
-Teacher account records are managed separately from login credentials at this stage; teacher login provisioning is not included yet.
+Teacher login accounts can be linked by an Admin after the teacher has registered. Linking checks that the account email matches the teacher record and converts the account role to TEACHER.
 
 To create a class, use `POST /api/v1/classes` with an ADMIN bearer token:
 

@@ -3,9 +3,11 @@ package teacher
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -22,10 +24,10 @@ func (repository *Repository) Create(ctx context.Context, values input) (Teacher
 	err := repository.database.QueryRow(ctx, `
 		INSERT INTO teachers (teacher_id, name, email, phone, subject)
 		VALUES ($1, $2, $3, $4, $5)
-		RETURNING id, teacher_id, name, email, phone, subject, created_at, updated_at
+		RETURNING id, teacher_id, name, email, phone, subject, (user_id IS NOT NULL), created_at, updated_at
 	`, values.TeacherID, values.Name, values.Email, values.Phone, values.Subject).Scan(
 		&teacher.ID, &teacher.TeacherID, &teacher.Name, &teacher.Email, &teacher.Phone,
-		&teacher.Subject, &teacher.CreatedAt, &teacher.UpdatedAt,
+		&teacher.Subject, &teacher.AccountLinked, &teacher.CreatedAt, &teacher.UpdatedAt,
 	)
 	if err != nil {
 		return Teacher{}, databaseError(err)
@@ -35,7 +37,7 @@ func (repository *Repository) Create(ctx context.Context, values input) (Teacher
 
 func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Teacher, error) {
 	rows, err := repository.database.Query(ctx, `
-		SELECT id, teacher_id, name, email, phone, subject, created_at, updated_at
+		SELECT id, teacher_id, name, email, phone, subject, (user_id IS NOT NULL), created_at, updated_at
 		FROM teachers ORDER BY id LIMIT $1 OFFSET $2
 	`, limit, offset)
 	if err != nil {
@@ -60,11 +62,11 @@ func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Te
 func (repository *Repository) Get(ctx context.Context, id int64) (Teacher, error) {
 	var teacher Teacher
 	err := repository.database.QueryRow(ctx, `
-		SELECT id, teacher_id, name, email, phone, subject, created_at, updated_at
+		SELECT id, teacher_id, name, email, phone, subject, (user_id IS NOT NULL), created_at, updated_at
 		FROM teachers WHERE id = $1
 	`, id).Scan(
 		&teacher.ID, &teacher.TeacherID, &teacher.Name, &teacher.Email, &teacher.Phone,
-		&teacher.Subject, &teacher.CreatedAt, &teacher.UpdatedAt,
+		&teacher.Subject, &teacher.AccountLinked, &teacher.CreatedAt, &teacher.UpdatedAt,
 	)
 	if err != nil {
 		return Teacher{}, err
@@ -78,10 +80,10 @@ func (repository *Repository) Update(ctx context.Context, id int64, values input
 		UPDATE teachers SET
 			teacher_id = $2, name = $3, email = $4, phone = $5, subject = $6, updated_at = NOW()
 		WHERE id = $1
-		RETURNING id, teacher_id, name, email, phone, subject, created_at, updated_at
+		RETURNING id, teacher_id, name, email, phone, subject, (user_id IS NOT NULL), created_at, updated_at
 	`, id, values.TeacherID, values.Name, values.Email, values.Phone, values.Subject).Scan(
 		&teacher.ID, &teacher.TeacherID, &teacher.Name, &teacher.Email, &teacher.Phone,
-		&teacher.Subject, &teacher.CreatedAt, &teacher.UpdatedAt,
+		&teacher.Subject, &teacher.AccountLinked, &teacher.CreatedAt, &teacher.UpdatedAt,
 	)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Teacher{}, databaseError(err)
@@ -103,6 +105,106 @@ func (repository *Repository) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
+func (repository *Repository) ListAvailableAccounts(ctx context.Context) ([]TeacherAccount, error) {
+	rows, err := repository.database.Query(ctx, `
+		SELECT u.id, u.name, u.email, u.created_at
+		FROM users u
+		WHERE u.role = 'STUDENT'
+			AND NOT EXISTS (SELECT 1 FROM students s WHERE s.user_id = u.id)
+			AND NOT EXISTS (SELECT 1 FROM teachers t WHERE t.user_id = u.id)
+		ORDER BY u.name, u.id
+		LIMIT 100
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	accounts := make([]TeacherAccount, 0)
+	for rows.Next() {
+		var account TeacherAccount
+		if err := rows.Scan(&account.ID, &account.Name, &account.Email, &account.CreatedAt); err != nil {
+			return nil, err
+		}
+		accounts = append(accounts, account)
+	}
+	return accounts, rows.Err()
+}
+
+func (repository *Repository) LinkAccount(ctx context.Context, teacherID, userID int64) (Teacher, error) {
+	tx, err := repository.database.Begin(ctx)
+	if err != nil {
+		return Teacher{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var teacherEmail string
+	var currentUserID pgtype.Int8
+	if err := tx.QueryRow(ctx, `SELECT email, user_id FROM teachers WHERE id = $1 FOR UPDATE`, teacherID).Scan(&teacherEmail, &currentUserID); err != nil {
+		return Teacher{}, err
+	}
+	if currentUserID.Valid {
+		if currentUserID.Int64 != userID {
+			return Teacher{}, errAccountConflict
+		}
+		var teacher Teacher
+		err := scanTeacher(tx.QueryRow(ctx, `
+			SELECT id, teacher_id, name, email, phone, subject, (user_id IS NOT NULL), created_at, updated_at
+			FROM teachers WHERE id = $1
+		`, teacherID), &teacher)
+		return teacher, err
+	}
+
+	var accountEmail, role string
+	var accountAlreadyLinked bool
+	err = tx.QueryRow(ctx, `
+		SELECT u.email, u.role,
+			EXISTS (SELECT 1 FROM teachers t WHERE t.user_id = u.id)
+				OR EXISTS (SELECT 1 FROM students s WHERE s.user_id = u.id)
+		FROM users u WHERE u.id = $1
+	`, userID).Scan(&accountEmail, &role, &accountAlreadyLinked)
+	if err != nil || role != "STUDENT" || !strings.EqualFold(accountEmail, teacherEmail) {
+		return Teacher{}, errInvalidTeacherAccount
+	}
+	if accountAlreadyLinked {
+		return Teacher{}, errAccountConflict
+	}
+	if _, err := tx.Exec(ctx, `UPDATE users SET role = 'TEACHER', updated_at = NOW() WHERE id = $1`, userID); err != nil {
+		return Teacher{}, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE teachers SET user_id = $2, updated_at = NOW() WHERE id = $1`, teacherID, userID); err != nil {
+		return Teacher{}, databaseError(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Teacher{}, err
+	}
+	return repository.Get(ctx, teacherID)
+}
+
+func (repository *Repository) Dashboard(ctx context.Context, userID int64) (TeacherDashboard, error) {
+	var dashboard TeacherDashboard
+	err := repository.database.QueryRow(ctx, `
+		SELECT id, teacher_id, name, email, phone, subject, (user_id IS NOT NULL), created_at, updated_at
+		FROM teachers WHERE user_id = $1
+	`, userID).Scan(
+		&dashboard.Profile.ID, &dashboard.Profile.TeacherID, &dashboard.Profile.Name,
+		&dashboard.Profile.Email, &dashboard.Profile.Phone, &dashboard.Profile.Subject,
+		&dashboard.Profile.AccountLinked, &dashboard.Profile.CreatedAt, &dashboard.Profile.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return TeacherDashboard{}, errProfileNotLinked
+	}
+	if err != nil {
+		return TeacherDashboard{}, err
+	}
+	if err := repository.database.QueryRow(ctx, `SELECT COUNT(*) FROM students`).Scan(&dashboard.TotalStudents); err != nil {
+		return TeacherDashboard{}, err
+	}
+	if err := repository.database.QueryRow(ctx, `SELECT COUNT(*) FROM classes`).Scan(&dashboard.TotalClasses); err != nil {
+		return TeacherDashboard{}, err
+	}
+	return dashboard, nil
+}
+
 type rowScanner interface {
 	Scan(dest ...any) error
 }
@@ -110,7 +212,7 @@ type rowScanner interface {
 func scanTeacher(row rowScanner, teacher *Teacher) error {
 	return row.Scan(
 		&teacher.ID, &teacher.TeacherID, &teacher.Name, &teacher.Email, &teacher.Phone,
-		&teacher.Subject, &teacher.CreatedAt, &teacher.UpdatedAt,
+		&teacher.Subject, &teacher.AccountLinked, &teacher.CreatedAt, &teacher.UpdatedAt,
 	)
 }
 
@@ -122,4 +224,9 @@ func databaseError(err error) error {
 	return err
 }
 
-var errConflict = errors.New("teacher ID or email is already in use")
+var (
+	errConflict              = errors.New("teacher ID or email is already in use")
+	errInvalidTeacherAccount = errors.New("selected account must have the same email as this teacher and the STUDENT role")
+	errAccountConflict       = errors.New("teacher or account is already linked")
+	errProfileNotLinked      = errors.New("your login is not linked to a teacher profile yet; ask the school admin to link it")
+)

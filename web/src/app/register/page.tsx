@@ -46,20 +46,20 @@ export default function RegisterPage() {
     <main className="login-screen">
       <section className="login-aside">
         <div className="brand"><span className="brand-mark">S</span><span>SchoolDesk</span></div>
-        <div className="login-copy"><h1>Your school updates, in one place.</h1><p>Create your student login, then ask your school Admin to link it to your student profile.</p></div>
-        <div className="login-foot">School Management System · Student portal</div>
+        <div className="login-copy"><h1>Your school updates, in one place.</h1><p>Create your school login, then ask the school Admin to link it to your student or teacher record.</p></div>
+        <div className="login-foot">School Management System · School portal</div>
       </section>
       <section className="login-main">
         <div className="login-form-wrap">
-          <span className="eyebrow">Student account</span>
-          <h2>Create your login</h2>
-          <p className="login-intro">Use the same email address the school has for your student record.</p>
+          <span className="eyebrow">School account</span>
+          <h2>Create your school login</h2>
+          <p className="login-intro">Use the email address on your school record. An Admin links your login to your student or teacher profile.</p>
           <form onSubmit={submit}>
             <label className="field"><span>Full name</span><input required maxLength={150} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Your full name" /></label>
             <label className="field"><span>Email address</span><input required type="email" maxLength={255} autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" /></label>
             <label className="field"><span>Password</span><input required type="password" minLength={8} maxLength={72} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" /></label>
             {error && <div className="form-error" role="alert">{error}</div>}
-            <button className="primary-button" type="submit" disabled={loading}>{loading ? "Creating account…" : "Create student account"}</button>
+            <button className="primary-button" type="submit" disabled={loading}>{loading ? "Creating account…" : "Create account"}</button>
           </form>
           <p className="auth-switch">Already have an account? <Link href="/login">Sign in</Link></p>
         </div>
