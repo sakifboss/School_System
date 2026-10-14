@@ -94,7 +94,7 @@ export default function StudentDashboardPage() {
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark">S</span><span>SchoolDesk</span></div>
         <div className="nav-label">My school</div>
-        <nav><Link className="nav-item active" href="/student/dashboard"><span className="nav-icon">▦</span>Overview</Link><Link className="nav-item" href="/student/attendance"><span className="nav-icon">✓</span>Attendance</Link><Link className="nav-item" href="/student/results"><span className="nav-icon">◷</span>Results</Link></nav>
+        <nav><Link className="nav-item active" href="/student/dashboard"><span className="nav-icon">O</span>Overview</Link><Link className="nav-item" href="/student/profile"><span className="nav-icon">P</span>My profile</Link><Link className="nav-item" href="/student/attendance"><span className="nav-icon">A</span>Attendance</Link><Link className="nav-item" href="/student/results"><span className="nav-icon">R</span>Results</Link><Link className="nav-item" href="/student/fees"><span className="nav-icon">$</span>Fees</Link><Link className="nav-item" href="/student/notices"><span className="nav-icon">!</span>Notices</Link></nav>
         <div className="sidebar-bottom">Student portal<br />Your school information</div>
       </aside>
       <main className="main-panel">
