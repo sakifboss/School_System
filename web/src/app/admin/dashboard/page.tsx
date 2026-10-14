@@ -78,7 +78,7 @@ export default function AdminDashboardPage() {
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark">S</span><span>SchoolDesk</span></div>
         <div className="nav-label">Workspace</div>
-        <nav><Link className="nav-item active" href="/admin/dashboard"><span className="nav-icon">▦</span>Overview</Link><Link className="nav-item" href="/admin/students"><span className="nav-icon">♙</span>Students</Link><Link className="nav-item" href="/admin/teachers"><span className="nav-icon">♧</span>Teachers</Link><Link className="nav-item" href="/admin/classes"><span className="nav-icon">▤</span>Classes</Link></nav>
+        <nav><Link className="nav-item active" href="/admin/dashboard"><span className="nav-icon">▦</span>Overview</Link><Link className="nav-item" href="/admin/students"><span className="nav-icon">♙</span>Students</Link><Link className="nav-item" href="/admin/teachers"><span className="nav-icon">♧</span>Teachers</Link><Link className="nav-item" href="/admin/classes"><span className="nav-icon">▤</span>Classes</Link><Link className="nav-item" href="/admin/fees"><span className="nav-icon">$</span>Fees</Link></nav>
         <div className="sidebar-bottom">School Management System<br />Admin workspace</div>
       </aside>
       <main className="main-panel">

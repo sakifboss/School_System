@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 
 type StudentShellProps = {
-  active: "dashboard" | "attendance" | "results";
+  active: "dashboard" | "attendance" | "results" | "fees";
   studentName: string;
   onSignOut: () => void;
   children: ReactNode;
@@ -14,6 +14,7 @@ const links = [
   { id: "dashboard", href: "/student/dashboard", label: "Overview", icon: "▦" },
   { id: "attendance", href: "/student/attendance", label: "Attendance", icon: "✓" },
   { id: "results", href: "/student/results", label: "Results", icon: "◷" },
+  { id: "fees", href: "/student/fees", label: "Fees", icon: "$" },
 ] as const;
 
 export function StudentShell({ active, studentName, onSignOut, children }: StudentShellProps) {

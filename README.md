@@ -16,7 +16,7 @@ API milestones 1–11 are complete, including JWT authentication, student/teache
 
 ## Web app
 
-The Next.js frontend includes Admin login/dashboard and management pages, student signup and portal pages, and a Teacher portal with assigned-class rosters, attendance, exams, and marks entry. Install Node.js (version 20.9 or newer), then from PowerShell run:
+The Next.js frontend includes Admin login/dashboard and management pages, fee management, student signup and portal pages, student fee records, and a Teacher portal with assigned-class rosters, attendance, exams, and marks entry. Install Node.js (version 20.9 or newer), then from PowerShell run:
 
 ```powershell
 cd web
@@ -109,6 +109,7 @@ Registration, login, and profile routes:
 | GET | `/api/v1/fees?page=1&limit=20&status=UNPAID` | ADMIN |
 | GET | `/api/v1/fees/{id}` | ADMIN |
 | PUT | `/api/v1/fees/{id}` | ADMIN |
+| GET | `/api/v1/student/fees?page=1&limit=20` | linked STUDENT, own fees only |
 | POST | `/api/v1/notices` | ADMIN |
 | GET | `/api/v1/notices?page=1&limit=20` | ADMIN, TEACHER, STUDENT |
 | GET | `/api/v1/notices/{id}` | ADMIN, TEACHER, STUDENT |
@@ -230,6 +231,8 @@ To enter a result, use `POST /api/v1/results` with an ADMIN or TEACHER bearer to
 ```
 
 The student must belong to the exam's class. Grade is calculated by the API: 80–100 A+, 70–79.99 A, 60–69.99 A-, 50–59.99 B, 40–49.99 C, 33–39.99 D, and below 33 F. Marks accept up to two decimal places. Use `PUT /api/v1/results/{id}` with `{"marks": 72}` to update a result; the grade is recalculated. Result and exam list endpoints default to 20 records per page and accept a `limit` up to 100.
+
+The Admin can manage fees from `/admin/fees`. A student sees only their own fee records on `/student/fees`; the API derives the linked student profile from the login token.
 
 To create a fee, use `POST /api/v1/fees` with an ADMIN bearer token:
 

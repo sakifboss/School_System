@@ -62,6 +62,32 @@ func (repository *Repository) List(ctx context.Context, studentID *int64, status
 	return fees, rows.Err()
 }
 
+func (repository *Repository) ListForStudentUser(ctx context.Context, userID int64, limit, offset int) ([]Fee, error) {
+	rows, err := repository.database.Query(ctx, `
+		SELECT f.id, f.student_id, f.amount, f.status,
+			COALESCE(TO_CHAR(f.payment_date, 'YYYY-MM-DD'), ''), f.description, f.created_at, f.updated_at
+		FROM fees f
+		JOIN students s ON s.id = f.student_id
+		WHERE s.user_id = $1
+		ORDER BY f.created_at DESC, f.id DESC
+		LIMIT $2 OFFSET $3
+	`, userID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	fees := make([]Fee, 0)
+	for rows.Next() {
+		var fee Fee
+		if err := scanFee(rows, &fee); err != nil {
+			return nil, err
+		}
+		fees = append(fees, fee)
+	}
+	return fees, rows.Err()
+}
+
 func (repository *Repository) Get(ctx context.Context, id int64) (Fee, error) {
 	var fee Fee
 	err := repository.database.QueryRow(ctx, `

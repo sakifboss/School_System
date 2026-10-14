@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"school-management/internal/auth"
 )
 
 type Handler struct{ repository *Repository }
@@ -25,10 +26,30 @@ func NewHandler(repository *Repository) *Handler { return &Handler{repository: r
 
 func RegisterRoutes(router chi.Router, handler *Handler, authenticate func(http.Handler) http.Handler, requireRoles func(...string) func(http.Handler) http.Handler) {
 	adminOnly := requireRoles("ADMIN")
+	studentOnly := requireRoles("STUDENT")
 	router.With(authenticate, adminOnly).Post("/api/v1/fees", handler.Create)
 	router.With(authenticate, adminOnly).Get("/api/v1/fees", handler.List)
 	router.With(authenticate, adminOnly).Get("/api/v1/fees/{id}", handler.Get)
 	router.With(authenticate, adminOnly).Put("/api/v1/fees/{id}", handler.UpdateStatus)
+	router.With(authenticate, studentOnly).Get("/api/v1/student/fees", handler.ListForStudent)
+}
+
+func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.ClaimsFromContext(r.Context())
+	if !ok {
+		writeError(w, errUnauthorized)
+		return
+	}
+	page, limit, ok := pagination(w, r)
+	if !ok {
+		return
+	}
+	fees, err := handler.repository.ListForStudentUser(r.Context(), claims.UserID, limit, (page-1)*limit)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, map[string]any{"fees": fees, "page": page, "limit": limit})
 }
 
 func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -250,6 +271,8 @@ func writeError(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	message := "could not complete fee request"
 	switch {
+	case errors.Is(err, errUnauthorized):
+		status, message = http.StatusUnauthorized, "authentication required"
 	case errors.Is(err, pgx.ErrNoRows):
 		status, message = http.StatusNotFound, "fee not found"
 	case errors.Is(err, errInvalidStudent):
@@ -270,3 +293,5 @@ func writeData(w http.ResponseWriter, status int, data any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 }
+
+var errUnauthorized = errors.New("authentication required")
