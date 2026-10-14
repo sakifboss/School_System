@@ -83,7 +83,13 @@ func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	exams, err := handler.repository.List(r.Context(), limit, (page-1)*limit)
+	var exams []Exam
+	var err error
+	if claims, ok := auth.ClaimsFromContext(r.Context()); ok && claims.Role == "TEACHER" {
+		exams, err = handler.repository.ListForTeacher(r.Context(), claims.UserID, limit, (page-1)*limit)
+	} else {
+		exams, err = handler.repository.List(r.Context(), limit, (page-1)*limit)
+	}
 	if err != nil {
 		writeError(w, err)
 		return
@@ -96,7 +102,13 @@ func (handler *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	exam, err := handler.repository.Get(r.Context(), id)
+	var exam Exam
+	var err error
+	if claims, ok := auth.ClaimsFromContext(r.Context()); ok && claims.Role == "TEACHER" {
+		exam, err = handler.repository.GetForTeacher(r.Context(), claims.UserID, id)
+	} else {
+		exam, err = handler.repository.Get(r.Context(), id)
+	}
 	if err != nil {
 		writeError(w, err)
 		return

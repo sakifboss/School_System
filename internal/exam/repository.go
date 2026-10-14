@@ -67,6 +67,31 @@ func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Ex
 	return exams, rows.Err()
 }
 
+func (repository *Repository) ListForTeacher(ctx context.Context, userID int64, limit, offset int) ([]Exam, error) {
+	rows, err := repository.database.Query(ctx, `
+		SELECT e.id, e.name, e.class_id, c.name, e.exam_date::TEXT, e.created_at
+		FROM exams e
+		JOIN classes c ON c.id = e.class_id
+		JOIN teachers t ON t.id = c.teacher_id
+		WHERE t.user_id = $1
+		ORDER BY e.exam_date DESC, e.id DESC
+		LIMIT $2 OFFSET $3
+	`, userID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	exams := make([]Exam, 0)
+	for rows.Next() {
+		var exam Exam
+		if err := rows.Scan(&exam.ID, &exam.Name, &exam.ClassID, &exam.ClassName, &exam.ExamDate, &exam.CreatedAt); err != nil {
+			return nil, err
+		}
+		exams = append(exams, exam)
+	}
+	return exams, rows.Err()
+}
+
 func (repository *Repository) Get(ctx context.Context, id int64) (Exam, error) {
 	var exam Exam
 	err := repository.database.QueryRow(ctx, `
@@ -74,6 +99,18 @@ func (repository *Repository) Get(ctx context.Context, id int64) (Exam, error) {
 		FROM exams e JOIN classes c ON c.id = e.class_id
 		WHERE e.id = $1
 	`, id).Scan(&exam.ID, &exam.Name, &exam.ClassID, &exam.ClassName, &exam.ExamDate, &exam.CreatedAt)
+	return exam, err
+}
+
+func (repository *Repository) GetForTeacher(ctx context.Context, userID, examID int64) (Exam, error) {
+	var exam Exam
+	err := repository.database.QueryRow(ctx, `
+		SELECT e.id, e.name, e.class_id, c.name, e.exam_date::TEXT, e.created_at
+		FROM exams e
+		JOIN classes c ON c.id = e.class_id
+		JOIN teachers t ON t.id = c.teacher_id
+		WHERE e.id = $1 AND t.user_id = $2
+	`, examID, userID).Scan(&exam.ID, &exam.Name, &exam.ClassID, &exam.ClassName, &exam.ExamDate, &exam.CreatedAt)
 	return exam, err
 }
 

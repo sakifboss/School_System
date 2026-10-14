@@ -7,6 +7,7 @@ const links = [
   { id: "dashboard", href: "/teacher/dashboard", label: "Overview", icon: "▦" },
   { id: "students", href: "/teacher/students", label: "My students", icon: "♙" },
   { id: "attendance", href: "/teacher/attendance", label: "Attendance", icon: "✓" },
+  { id: "assessments", href: "/teacher/assessments", label: "Assessments", icon: "A+" },
 ] as const;
 
 export function TeacherShell({ active, name, onSignOut, children }: { active: (typeof links)[number]["id"]; name: string; onSignOut: () => void; children: ReactNode }) {

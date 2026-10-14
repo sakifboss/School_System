@@ -16,7 +16,7 @@ API milestones 1–11 are complete, including JWT authentication, student/teache
 
 ## Web app
 
-The Next.js frontend includes Admin login/dashboard and management pages, student signup and portal pages, and a Teacher portal with assigned-class rosters and attendance. Install Node.js (version 20.9 or newer), then from PowerShell run:
+The Next.js frontend includes Admin login/dashboard and management pages, student signup and portal pages, and a Teacher portal with assigned-class rosters, attendance, exams, and marks entry. Install Node.js (version 20.9 or newer), then from PowerShell run:
 
 ```powershell
 cd web
@@ -117,12 +117,18 @@ Registration, login, and profile routes:
 | GET | `/api/v1/dashboard/teacher` | linked TEACHER |
 | GET | `/api/v1/teacher/classes` | TEACHER |
 | GET | `/api/v1/teacher/classes/{classId}/students` | TEACHER assigned to that class |
+| POST | `/api/v1/exams` | ADMIN, or TEACHER assigned to `class_id` |
+| GET | `/api/v1/exams` | ADMIN/STUDENT, or only assigned-class exams for TEACHER |
+| GET | `/api/v1/subjects` | ADMIN, TEACHER, STUDENT |
+| POST | `/api/v1/results` | ADMIN, or TEACHER assigned to the exam's class |
+| GET | `/api/v1/results/exam/{examId}` | ADMIN, or TEACHER assigned to the exam's class |
+| PUT | `/api/v1/results/{id}` | ADMIN, or TEACHER assigned to the result's class |
 
 The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours.
 
 Students can create an account from `/register` after the school Admin account exists. The Admin must create the student's school record, then link the registered login from the Students page. The login email must match the school record email, and the Admin should confirm the student's identity before linking. Until linked, the student dashboard shows a pending message. A linked student can view only their own dashboard, attendance, and results.
 
-To create a Teacher login, first add the teacher record. The teacher registers from `/register` using the email on that record. The Admin then opens Teachers and links the matching account; this changes the account role to TEACHER. The teacher must sign out and sign in again to receive a Teacher token. The Admin assigns a teacher to each class from the Classes page. Teachers can view the rosters and manage attendance only for classes assigned to them.
+To create a Teacher login, first add the teacher record. The teacher registers from `/register` using the email on that record. The Admin then opens Teachers and links the matching account; this changes the account role to TEACHER. The teacher must sign out and sign in again to receive a Teacher token. The Admin assigns a teacher to each class from the Classes page. Teachers can view rosters, manage attendance, create exams, and enter or update marks only for classes assigned to them. Subjects must be created by the Admin before marks can be entered; grades are calculated automatically from marks out of 100.
 
 Example registration body:
 

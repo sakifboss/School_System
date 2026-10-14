@@ -122,6 +122,11 @@ button, input { font: inherit; }
 .teacher-attendance-controls { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
 .teacher-attendance-controls .field { min-width: 190px; margin: 0; }
 .teacher-attendance-controls select, .teacher-attendance-controls input { width: 100%; height: 40px; padding: 0 10px; border: 1px solid #dfe7e2; border-radius: 7px; background: #fff; color: var(--ink); font-size: 12px; }
+.teacher-assessment-form { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.teacher-assessment-form .field { min-width: 190px; margin: 0; }
+.teacher-assessment-form input { width: 100%; height: 40px; padding: 0 10px; border: 1px solid #dfe7e2; border-radius: 7px; background: #fff; color: var(--ink); font-size: 12px; }
+.teacher-assessment-form .primary-button { width: auto; min-width: 130px; margin: 0; padding: 0 16px; }
+.marks-input { width: 110px; height: 34px; padding: 0 8px; border: 1px solid #dfe7e2; border-radius: 6px; color: var(--ink); }
 .attendance-help { color: #78857f; font-size: 11px; margin: 20px 0 0; }
 @media (max-width: 680px) { .teacher-profile-grid { grid-template-columns: 1fr; } }
 @media (max-width: 950px) { .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dashboard-lower { grid-template-columns: 1fr; } }
