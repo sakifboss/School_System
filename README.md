@@ -4,7 +4,7 @@ A small, beginner-friendly school management system built as a monolithic REST A
 
 ## Current status
 
-API milestones 1–11 are complete, including JWT authentication, student/teacher/class/subject management, attendance, exams, results, fee tracking, notices, and the Admin dashboard API. The Next.js frontend is in progress.
+The backend and core Admin, Teacher, and Student frontend workflows are implemented, including authentication, school records, attendance, exams, results, fees, notices, and dashboards. Go build, frontend lint, and production build pass. The next step is manual workflow testing with your school accounts and data.
 
 ## Tech stack
 
@@ -12,7 +12,7 @@ API milestones 1–11 are complete, including JWT authentication, student/teache
 - Chi router
 - PostgreSQL and pgx
 - JWT authentication and bcrypt password hashing (Milestone 3)
-- Next.js, TypeScript, and Tailwind CSS (frontend in progress)
+- Next.js, TypeScript, and Tailwind CSS
 
 ## Web app
 
