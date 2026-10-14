@@ -26,10 +26,12 @@ type linkAccountInput struct {
 }
 
 type TeacherDashboard struct {
-	Profile         Teacher         `json:"profile"`
-	TotalStudents   int64           `json:"total_students"`
-	TotalClasses    int64           `json:"total_classes"`
-	AssignedClasses []AssignedClass `json:"assigned_classes"`
+	Profile         Teacher               `json:"profile"`
+	TotalStudents   int64                 `json:"total_students"`
+	TotalClasses    int64                 `json:"total_classes"`
+	AssignedClasses []AssignedClass       `json:"assigned_classes"`
+	TodayAttendance TodayAttendance       `json:"today_attendance"`
+	RecentExams     []DashboardRecentExam `json:"recent_exams"`
 }
 
 type AssignedClass struct {
@@ -37,6 +39,20 @@ type AssignedClass struct {
 	Name         string `json:"name"`
 	Section      string `json:"section"`
 	StudentCount int64  `json:"student_count"`
+}
+
+type TodayAttendance struct {
+	TotalCount   int64 `json:"total_count"`
+	PresentCount int64 `json:"present_count"`
+	AbsentCount  int64 `json:"absent_count"`
+}
+
+type DashboardRecentExam struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	ClassName string `json:"class_name"`
+	Section   string `json:"section"`
+	ExamDate  string `json:"exam_date"`
 }
 
 type input struct {

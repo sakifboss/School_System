@@ -16,7 +16,7 @@ API milestones 1–11 are complete, including JWT authentication, student/teache
 
 ## Web app
 
-The Next.js frontend includes Admin login/dashboard and management pages for students, teachers, classes, subjects, exams, results, fees, and notices. Students can sign up and view their profile, attendance, results, fees, and notices. Teachers can view assigned-class rosters, attendance, exams, enter marks, review results, and read notices. Install Node.js (version 20.9 or newer), then from PowerShell run:
+The Next.js frontend includes Admin login/dashboard and management pages for students, teachers, classes, subjects, exams, results, fees, and notices. Students can sign up and view their profile, attendance, results, fees, and notices. Teachers can view assigned-class rosters, today's attendance summary, recent exams, enter marks, review results, and read notices. Install Node.js (version 20.9 or newer), then from PowerShell run:
 
 ```powershell
 cd web

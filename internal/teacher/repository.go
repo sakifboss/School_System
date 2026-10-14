@@ -205,6 +205,47 @@ func (repository *Repository) Dashboard(ctx context.Context, userID int64) (Teac
 	for _, class := range classes {
 		dashboard.TotalStudents += class.StudentCount
 	}
+	if err := repository.database.QueryRow(ctx, `
+		SELECT COUNT(*),
+			COUNT(*) FILTER (WHERE a.status = 'PRESENT'),
+			COUNT(*) FILTER (WHERE a.status = 'ABSENT')
+		FROM attendance a
+		JOIN students s ON s.id = a.student_id
+		JOIN classes c ON c.id = s.class_id
+		JOIN teachers t ON t.id = c.teacher_id
+		WHERE t.user_id = $1
+			AND a.attendance_date = (NOW() AT TIME ZONE 'Asia/Dhaka')::DATE
+	`, userID).Scan(
+		&dashboard.TodayAttendance.TotalCount,
+		&dashboard.TodayAttendance.PresentCount,
+		&dashboard.TodayAttendance.AbsentCount,
+	); err != nil {
+		return TeacherDashboard{}, err
+	}
+	rows, err := repository.database.Query(ctx, `
+		SELECT e.id, e.name, c.name, c.section, e.exam_date::TEXT
+		FROM exams e
+		JOIN classes c ON c.id = e.class_id
+		JOIN teachers t ON t.id = c.teacher_id
+		WHERE t.user_id = $1
+		ORDER BY e.exam_date DESC, e.id DESC
+		LIMIT 5
+	`, userID)
+	if err != nil {
+		return TeacherDashboard{}, err
+	}
+	defer rows.Close()
+	dashboard.RecentExams = make([]DashboardRecentExam, 0)
+	for rows.Next() {
+		var exam DashboardRecentExam
+		if err := rows.Scan(&exam.ID, &exam.Name, &exam.ClassName, &exam.Section, &exam.ExamDate); err != nil {
+			return TeacherDashboard{}, err
+		}
+		dashboard.RecentExams = append(dashboard.RecentExams, exam)
+	}
+	if err := rows.Err(); err != nil {
+		return TeacherDashboard{}, err
+	}
 	return dashboard, nil
 }
 

@@ -31,6 +31,7 @@ button, input { font: inherit; }
 .page-title { margin: 9px 0 6px; font-size: clamp(25px, 3vw, 32px); letter-spacing: -.045em; }
 .page-subtitle { margin: 0; color: var(--muted); font-size: 13px; }
 .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 15px; margin-top: 28px; }
+.teacher-dashboard-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .stat-card, .panel { background: #fff; border: 1px solid var(--line); border-radius: 12px; }
 .stat-card { padding: 20px; }
 .stat-label { color: var(--muted); font-size: 12px; }
