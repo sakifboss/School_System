@@ -16,7 +16,7 @@ API milestones 1–11 are complete, including JWT authentication, student/teache
 
 ## Web app
 
-The Next.js frontend includes Admin login/dashboard and management pages, fee and notice management, student signup and portal pages with fees and notices, and a Teacher portal with assigned-class rosters, attendance, exams, marks, and notices. Install Node.js (version 20.9 or newer), then from PowerShell run:
+The Next.js frontend includes Admin login/dashboard and management pages for students, teachers, classes, and subjects, plus fees and notices. Students can sign up and view their portal, fees, and notices. Teachers can view assigned-class rosters, attendance, exams, marks, and notices. Install Node.js (version 20.9 or newer), then from PowerShell run:
 
 ```powershell
 cd web
@@ -258,5 +258,7 @@ To publish a notice, send `POST /api/v1/notices` with an ADMIN bearer token:
 Authenticated admins, teachers, and students can view notices with `GET /api/v1/notices`; newest notices appear first. Use `GET /api/v1/notices/{id}` to retrieve one notice.
 
 The Admin publishes notices from `/admin/notices`. Students and teachers can open their Notices page in the portal; select a notice to read its full message.
+
+The Admin manages subjects at `/admin/subjects`. Subjects already used by results cannot be deleted.
 
 The admin dashboard summary is available from `GET /api/v1/dashboard/admin` with an ADMIN bearer token. It returns totals for students, teachers, classes, subjects, unpaid fees and their amount, plus the five newest notices.
