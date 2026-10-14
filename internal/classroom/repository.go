@@ -17,8 +17,8 @@ func (repository *Repository) Create(ctx context.Context, values input) (Class, 
 	var class Class
 	err := repository.database.QueryRow(ctx, `
 		INSERT INTO classes (name, section) VALUES ($1, $2)
-		RETURNING id, name, section, created_at, updated_at
-	`, values.Name, values.Section).Scan(&class.ID, &class.Name, &class.Section, &class.CreatedAt, &class.UpdatedAt)
+		RETURNING id, name, section, COALESCE(teacher_id, 0), created_at, updated_at
+	`, values.Name, values.Section).Scan(&class.ID, &class.Name, &class.Section, &class.TeacherID, &class.CreatedAt, &class.UpdatedAt)
 	if err != nil {
 		return Class{}, databaseError(err)
 	}
@@ -27,7 +27,7 @@ func (repository *Repository) Create(ctx context.Context, values input) (Class, 
 
 func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Class, error) {
 	rows, err := repository.database.Query(ctx, `
-		SELECT id, name, section, created_at, updated_at
+		SELECT id, name, section, COALESCE(teacher_id, 0), created_at, updated_at
 		FROM classes ORDER BY name, section, id LIMIT $1 OFFSET $2
 	`, limit, offset)
 	if err != nil {
@@ -38,7 +38,7 @@ func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Cl
 	classes := make([]Class, 0)
 	for rows.Next() {
 		var class Class
-		if err := rows.Scan(&class.ID, &class.Name, &class.Section, &class.CreatedAt, &class.UpdatedAt); err != nil {
+		if err := rows.Scan(&class.ID, &class.Name, &class.Section, &class.TeacherID, &class.CreatedAt, &class.UpdatedAt); err != nil {
 			return nil, err
 		}
 		classes = append(classes, class)
@@ -49,8 +49,8 @@ func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Cl
 func (repository *Repository) Get(ctx context.Context, id int64) (Class, error) {
 	var class Class
 	err := repository.database.QueryRow(ctx, `
-		SELECT id, name, section, created_at, updated_at FROM classes WHERE id = $1
-	`, id).Scan(&class.ID, &class.Name, &class.Section, &class.CreatedAt, &class.UpdatedAt)
+		SELECT id, name, section, COALESCE(teacher_id, 0), created_at, updated_at FROM classes WHERE id = $1
+	`, id).Scan(&class.ID, &class.Name, &class.Section, &class.TeacherID, &class.CreatedAt, &class.UpdatedAt)
 	return class, err
 }
 
@@ -59,10 +59,30 @@ func (repository *Repository) Update(ctx context.Context, id int64, values input
 	err := repository.database.QueryRow(ctx, `
 		UPDATE classes SET name = $2, section = $3, updated_at = NOW()
 		WHERE id = $1
-		RETURNING id, name, section, created_at, updated_at
-	`, id, values.Name, values.Section).Scan(&class.ID, &class.Name, &class.Section, &class.CreatedAt, &class.UpdatedAt)
+		RETURNING id, name, section, COALESCE(teacher_id, 0), created_at, updated_at
+	`, id, values.Name, values.Section).Scan(&class.ID, &class.Name, &class.Section, &class.TeacherID, &class.CreatedAt, &class.UpdatedAt)
 	if err != nil {
 		return Class{}, databaseError(err)
+	}
+	return class, nil
+}
+
+func (repository *Repository) AssignTeacher(ctx context.Context, classID int64, teacherID *int64) (Class, error) {
+	var class Class
+	err := repository.database.QueryRow(ctx, `
+		UPDATE classes SET teacher_id = $2, updated_at = NOW()
+		WHERE id = $1
+		RETURNING id, name, section, COALESCE(teacher_id, 0), created_at, updated_at
+	`, classID, teacherID).Scan(&class.ID, &class.Name, &class.Section, &class.TeacherID, &class.CreatedAt, &class.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Class{}, err
+		}
+		var postgresError *pgconn.PgError
+		if errors.As(err, &postgresError) && postgresError.Code == "23503" {
+			return Class{}, errInvalidTeacher
+		}
+		return Class{}, err
 	}
 	return class, nil
 }
@@ -92,6 +112,7 @@ func databaseError(err error) error {
 }
 
 var (
-	errConflict = errors.New("a class with this name and section already exists")
-	errInUse    = errors.New("class is used by an exam and cannot be deleted")
+	errConflict       = errors.New("a class with this name and section already exists")
+	errInUse          = errors.New("class is used by an exam and cannot be deleted")
+	errInvalidTeacher = errors.New("teacher_id does not refer to an existing teacher")
 )

@@ -45,6 +45,7 @@ func RegisterRoutes(
 	router.With(authenticate, adminOnly).Put("/api/v1/teachers/{id}", handler.Update)
 	router.With(authenticate, adminOnly).Delete("/api/v1/teachers/{id}", handler.Delete)
 	router.With(authenticate, teacherOnly).Get("/api/v1/dashboard/teacher", handler.Dashboard)
+	router.With(authenticate, teacherOnly).Get("/api/v1/teacher/classes", handler.AssignedClasses)
 }
 
 func (handler *Handler) ListAvailableAccounts(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +98,20 @@ func (handler *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeData(w, http.StatusOK, dashboard)
+}
+
+func (handler *Handler) AssignedClasses(w http.ResponseWriter, r *http.Request) {
+	userID, ok := auth.UserIDFromContext(r.Context())
+	if !ok {
+		writeError(w, badRequestError{message: "authentication required"})
+		return
+	}
+	classes, err := handler.repository.AssignedClasses(r.Context(), userID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, map[string]any{"classes": classes})
 }
 
 func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {

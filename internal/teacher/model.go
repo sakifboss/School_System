@@ -26,9 +26,17 @@ type linkAccountInput struct {
 }
 
 type TeacherDashboard struct {
-	Profile       Teacher `json:"profile"`
-	TotalStudents int64   `json:"total_students"`
-	TotalClasses  int64   `json:"total_classes"`
+	Profile         Teacher         `json:"profile"`
+	TotalStudents   int64           `json:"total_students"`
+	TotalClasses    int64           `json:"total_classes"`
+	AssignedClasses []AssignedClass `json:"assigned_classes"`
+}
+
+type AssignedClass struct {
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	Section      string `json:"section"`
+	StudentCount int64  `json:"student_count"`
 }
 
 type input struct {

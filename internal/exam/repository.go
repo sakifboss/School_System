@@ -13,6 +13,18 @@ type Repository struct{ database *pgxpool.Pool }
 
 func NewRepository(database *pgxpool.Pool) *Repository { return &Repository{database: database} }
 
+func (repository *Repository) TeacherHasClass(ctx context.Context, userID, classID int64) (bool, error) {
+	var assigned bool
+	err := repository.database.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM classes c
+			JOIN teachers t ON t.id = c.teacher_id
+			WHERE c.id = $1 AND t.user_id = $2
+		)
+	`, classID, userID).Scan(&assigned)
+	return assigned, err
+}
+
 func (repository *Repository) Create(ctx context.Context, values input, examDate time.Time) (Exam, error) {
 	var exam Exam
 	err := repository.database.QueryRow(ctx, `
@@ -65,4 +77,7 @@ func (repository *Repository) Get(ctx context.Context, id int64) (Exam, error) {
 	return exam, err
 }
 
-var errInvalidClass = errors.New("class_id does not refer to an existing class")
+var (
+	errInvalidClass = errors.New("class_id does not refer to an existing class")
+	errForbidden    = errors.New("exam class is not assigned to the teacher")
+)

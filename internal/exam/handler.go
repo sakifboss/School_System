@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"school-management/internal/auth"
 )
 
 type Handler struct{ repository *Repository }
@@ -51,6 +52,17 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	if values.ClassID < 1 {
 		writeError(w, badRequestError{message: "class_id must be a positive integer"})
 		return
+	}
+	if claims, ok := auth.ClaimsFromContext(r.Context()); ok && claims.Role == "TEACHER" {
+		assigned, err := handler.repository.TeacherHasClass(r.Context(), claims.UserID, values.ClassID)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if !assigned {
+			writeError(w, errForbidden)
+			return
+		}
 	}
 	date, err := time.Parse(time.DateOnly, values.ExamDate)
 	if err != nil || date.Format(time.DateOnly) != values.ExamDate {
@@ -138,6 +150,8 @@ func writeError(w http.ResponseWriter, err error) {
 		status, message = http.StatusNotFound, "exam not found"
 	case errors.Is(err, errInvalidClass):
 		status, message = http.StatusBadRequest, err.Error()
+	case errors.Is(err, errForbidden):
+		status, message = http.StatusForbidden, "you do not have permission to create exams for this class"
 	default:
 		var requestError badRequestError
 		if errors.As(err, &requestError) {

@@ -60,6 +60,26 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: err.Error()})
 		return
 	}
+	if claims, ok := auth.ClaimsFromContext(r.Context()); ok && claims.Role == "TEACHER" {
+		var assigned bool
+		err := handler.database.QueryRow(r.Context(), `
+			SELECT EXISTS (
+				SELECT 1 FROM students s
+				JOIN exams e ON e.id = $2 AND e.class_id = s.class_id
+				JOIN classes c ON c.id = e.class_id
+				JOIN teachers t ON t.id = c.teacher_id
+				WHERE s.id = $1 AND t.user_id = $3
+			)
+		`, values.StudentID, values.ExamID, claims.UserID).Scan(&assigned)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if !assigned {
+			writeError(w, errForbidden)
+			return
+		}
+	}
 	result, err := handler.repository.Create(r.Context(), values, grade)
 	if err != nil {
 		writeError(w, err)
@@ -91,7 +111,25 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 			writeError(w, errForbidden)
 			return
 		}
-	} else if claims.Role != "ADMIN" && claims.Role != "TEACHER" {
+	} else if claims.Role == "TEACHER" {
+		var isAssignedStudent bool
+		err := handler.database.QueryRow(r.Context(), `
+			SELECT EXISTS (
+				SELECT 1 FROM students s
+				JOIN classes c ON c.id = s.class_id
+				JOIN teachers t ON t.id = c.teacher_id
+				WHERE s.id = $1 AND t.user_id = $2
+			)
+		`, studentID, claims.UserID).Scan(&isAssignedStudent)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if !isAssignedStudent {
+			writeError(w, errForbidden)
+			return
+		}
+	} else if claims.Role != "ADMIN" {
 		writeError(w, errForbidden)
 		return
 	}
@@ -113,6 +151,30 @@ func (handler *Handler) ListForExam(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	claims, ok := auth.ClaimsFromContext(r.Context())
+	if !ok {
+		writeError(w, errUnauthorized)
+		return
+	}
+	if claims.Role == "TEACHER" {
+		var isAssignedExam bool
+		err := handler.database.QueryRow(r.Context(), `
+			SELECT EXISTS (
+				SELECT 1 FROM exams e
+				JOIN classes c ON c.id = e.class_id
+				JOIN teachers t ON t.id = c.teacher_id
+				WHERE e.id = $1 AND t.user_id = $2
+			)
+		`, examID, claims.UserID).Scan(&isAssignedExam)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if !isAssignedExam {
+			writeError(w, errForbidden)
+			return
+		}
+	}
 	page, limit, ok := pagination(w, r)
 	if !ok {
 		return
@@ -129,6 +191,26 @@ func (handler *Handler) UpdateMarks(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id", "result ID")
 	if !ok {
 		return
+	}
+	if claims, ok := auth.ClaimsFromContext(r.Context()); ok && claims.Role == "TEACHER" {
+		var isAssignedResult bool
+		err := handler.database.QueryRow(r.Context(), `
+			SELECT EXISTS (
+				SELECT 1 FROM results r
+				JOIN exams e ON e.id = r.exam_id
+			JOIN classes c ON c.id = e.class_id
+			JOIN teachers t ON t.id = c.teacher_id
+			WHERE r.id = $1 AND t.user_id = $2
+			)
+		`, id, claims.UserID).Scan(&isAssignedResult)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if !isAssignedResult {
+			writeError(w, errForbidden)
+			return
+		}
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	decoder := json.NewDecoder(r.Body)
@@ -200,7 +282,7 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errUnauthorized):
 		status, message = http.StatusUnauthorized, "authentication required"
 	case errors.Is(err, errForbidden):
-		status, message = http.StatusForbidden, "you do not have permission to view these results"
+		status, message = http.StatusForbidden, "you do not have permission to access results for this class"
 	case errors.Is(err, pgx.ErrNoRows):
 		status, message = http.StatusNotFound, "result not found"
 	case errors.Is(err, errInvalidAssociation):

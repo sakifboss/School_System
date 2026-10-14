@@ -62,6 +62,25 @@ func (handler *Handler) Mark(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: "status must be PRESENT or ABSENT"})
 		return
 	}
+	if claims, ok := auth.ClaimsFromContext(r.Context()); ok && claims.Role == "TEACHER" {
+		var assigned bool
+		err := handler.database.QueryRow(r.Context(), `
+			SELECT EXISTS (
+				SELECT 1 FROM students s
+				JOIN classes c ON c.id = s.class_id
+				JOIN teachers t ON t.id = c.teacher_id
+				WHERE s.id = $1 AND t.user_id = $2
+			)
+		`, request.StudentID, claims.UserID).Scan(&assigned)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if !assigned {
+			writeError(w, errForbidden)
+			return
+		}
+	}
 
 	record, err := handler.repository.Mark(r.Context(), request, date)
 	if err != nil {
@@ -94,7 +113,25 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 			writeError(w, errForbidden)
 			return
 		}
-	} else if claims.Role != "ADMIN" && claims.Role != "TEACHER" {
+	} else if claims.Role == "TEACHER" {
+		var isAssignedStudent bool
+		err := handler.database.QueryRow(r.Context(), `
+			SELECT EXISTS (
+				SELECT 1 FROM students s
+				JOIN classes c ON c.id = s.class_id
+				JOIN teachers t ON t.id = c.teacher_id
+				WHERE s.id = $1 AND t.user_id = $2
+			)
+		`, studentID, claims.UserID).Scan(&isAssignedStudent)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if !isAssignedStudent {
+			writeError(w, errForbidden)
+			return
+		}
+	} else if claims.Role != "ADMIN" {
 		writeError(w, errForbidden)
 		return
 	}
@@ -115,6 +152,29 @@ func (handler *Handler) ListForClass(w http.ResponseWriter, r *http.Request) {
 	classID, ok := pathID(w, r, "classID", "class ID")
 	if !ok {
 		return
+	}
+	claims, ok := auth.ClaimsFromContext(r.Context())
+	if !ok {
+		writeError(w, errUnauthorized)
+		return
+	}
+	if claims.Role == "TEACHER" {
+		var isAssignedClass bool
+		err := handler.database.QueryRow(r.Context(), `
+			SELECT EXISTS (
+				SELECT 1 FROM classes c
+				JOIN teachers t ON t.id = c.teacher_id
+				WHERE c.id = $1 AND t.user_id = $2
+			)
+		`, classID, claims.UserID).Scan(&isAssignedClass)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if !isAssignedClass {
+			writeError(w, errForbidden)
+			return
+		}
 	}
 	dateText := r.URL.Query().Get("date")
 	date, err := parseDate(dateText)
@@ -142,7 +202,7 @@ func parseDate(value string) (time.Time, error) {
 	if err != nil || date.Format(time.DateOnly) != value {
 		return time.Time{}, badRequestError{message: "date must use YYYY-MM-DD format"}
 	}
-	if value > time.Now().UTC().Format(time.DateOnly) {
+	if value > time.Now().Format(time.DateOnly) {
 		return time.Time{}, badRequestError{message: "date cannot be in the future"}
 	}
 	return date, nil
@@ -191,7 +251,7 @@ func writeError(w http.ResponseWriter, err error) {
 	message := "could not complete attendance request"
 	switch {
 	case errors.Is(err, errForbidden):
-		status, message = http.StatusForbidden, "you do not have permission to view this attendance"
+		status, message = http.StatusForbidden, "you do not have permission to access this attendance record"
 	case errors.Is(err, errUnauthorized):
 		status, message = http.StatusUnauthorized, "authentication required"
 	case errors.Is(err, errDuplicate):

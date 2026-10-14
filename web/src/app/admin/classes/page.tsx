@@ -6,8 +6,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@/lib/api";
 
-type SchoolClass = { id: number; name: string; section: string };
+type SchoolClass = { id: number; name: string; section: string; teacher_id: number };
+type Teacher = { id: number; name: string; subject: string };
 type ClassesResponse = { data: { classes: SchoolClass[]; page: number; limit: number } };
+type TeachersResponse = { data: { teachers: Teacher[]; page: number; limit: number } };
 type ClassResponse = { data: SchoolClass };
 const emptyForm = { name: "", section: "" };
 
@@ -15,6 +17,7 @@ export default function AdminClassesPage() {
   const router = useRouter();
   const token = useRef("");
   const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editingID, setEditingID] = useState<number | null>(null);
@@ -27,8 +30,12 @@ export default function AdminClassesPage() {
   const loadClasses = useCallback(async (accessToken: string) => {
     await Promise.resolve();
     try {
-      const response = await apiRequest<ClassesResponse>("/api/v1/classes?page=1&limit=100", accessToken);
+      const [response, teacherResponse] = await Promise.all([
+        apiRequest<ClassesResponse>("/api/v1/classes?page=1&limit=100", accessToken),
+        apiRequest<TeachersResponse>("/api/v1/teachers?page=1&limit=100", accessToken),
+      ]);
       setClasses(response.data.classes);
+      setTeachers(teacherResponse.data.teachers);
       setError("");
     } catch (requestError) {
       const message = requestError instanceof Error ? requestError.message : "Could not load classes.";
@@ -65,6 +72,26 @@ export default function AdminClassesPage() {
     setShowForm(true);
     setError("");
     setSuccess("");
+  }
+
+  async function assignTeacher(classID: number, value: string) {
+    setError("");
+    setSuccess("");
+    try {
+      if (!value) {
+        await apiRequest(`/api/v1/classes/${classID}/teacher`, token.current, { method: "DELETE" });
+      } else {
+        await apiRequest(`/api/v1/classes/${classID}/teacher`, token.current, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ teacher_id: Number(value) }),
+        });
+      }
+      setSuccess("Class teacher assignment updated.");
+      await loadClasses(token.current);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Could not assign the teacher.");
+    }
   }
 
   function startEdit(schoolClass: SchoolClass) {
@@ -151,7 +178,7 @@ export default function AdminClassesPage() {
           </form>}
           <section className="panel student-list-panel">
             <div className="student-list-heading"><div><h2 className="panel-title">All classes</h2><span className="panel-note">{classes.length} shown · first 100 records</span></div><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search classes" aria-label="Search classes" /></div>
-            {loading ? <div className="empty-state">Loading classes…</div> : filteredClasses.length === 0 ? <div className="empty-state">{search ? "No classes match your search." : "No classes yet. Add the first class to get started."}</div> : <div className="table-scroll"><table className="student-table"><thead><tr><th>Class</th><th>Section</th><th>Actions</th></tr></thead><tbody>{filteredClasses.map((schoolClass) => <tr key={schoolClass.id}><td><div className="student-name-cell"><span className="student-avatar">{schoolClass.name.slice(0, 1).toUpperCase()}</span><span>{schoolClass.name}</span></div></td><td>{schoolClass.section || "—"}</td><td><div className="row-actions"><button className="table-action" onClick={() => startEdit(schoolClass)}>Edit</button><button className="table-action danger" onClick={() => void deleteClass(schoolClass)}>Delete</button></div></td></tr>)}</tbody></table></div>}
+            {loading ? <div className="empty-state">Loading classes…</div> : filteredClasses.length === 0 ? <div className="empty-state">{search ? "No classes match your search." : "No classes yet. Add the first class to get started."}</div> : <div className="table-scroll"><table className="student-table"><thead><tr><th>Class</th><th>Section</th><th>Teacher</th><th>Actions</th></tr></thead><tbody>{filteredClasses.map((schoolClass) => <tr key={schoolClass.id}><td><div className="student-name-cell"><span className="student-avatar">{schoolClass.name.slice(0, 1).toUpperCase()}</span><span>{schoolClass.name}</span></div></td><td>{schoolClass.section || "—"}</td><td><select className="assignment-select" aria-label={`Teacher for ${schoolClass.name}`} value={schoolClass.teacher_id || ""} onChange={(event) => void assignTeacher(schoolClass.id, event.target.value)}><option value="">No teacher assigned</option>{teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name}{teacher.subject ? ` · ${teacher.subject}` : ""}</option>)}</select></td><td><div className="row-actions"><button className="table-action" onClick={() => startEdit(schoolClass)}>Edit</button><button className="table-action danger" onClick={() => void deleteClass(schoolClass)}>Delete</button></div></td></tr>)}</tbody></table></div>}
           </section>
         </section>
       </main>

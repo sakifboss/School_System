@@ -65,6 +65,80 @@ func (repository *Repository) List(ctx context.Context, limit, offset int) ([]St
 	return students, nil
 }
 
+func (repository *Repository) ListForTeacher(ctx context.Context, userID int64, limit, offset int) ([]Student, error) {
+	rows, err := repository.database.Query(ctx, `
+		SELECT s.id, s.student_id, s.name, s.email, s.phone,
+			COALESCE(TO_CHAR(s.date_of_birth, 'YYYY-MM-DD'), ''), s.gender, s.address,
+			COALESCE(s.class_id, 0), (s.user_id IS NOT NULL), s.created_at, s.updated_at
+		FROM students s
+		JOIN classes c ON c.id = s.class_id
+		JOIN teachers t ON t.id = c.teacher_id
+		WHERE t.user_id = $1
+		ORDER BY c.name, c.section, s.name, s.id
+		LIMIT $2 OFFSET $3
+	`, userID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	students := make([]Student, 0)
+	for rows.Next() {
+		var student Student
+		if err := scanStudent(rows, &student); err != nil {
+			return nil, err
+		}
+		students = append(students, student)
+	}
+	return students, rows.Err()
+}
+
+func (repository *Repository) ListForAssignedClass(ctx context.Context, userID, classID int64, limit, offset int) ([]Student, error) {
+	var assigned bool
+	if err := repository.database.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM classes c JOIN teachers t ON t.id = c.teacher_id
+			WHERE c.id = $1 AND t.user_id = $2
+		)
+	`, classID, userID).Scan(&assigned); err != nil {
+		return nil, err
+	}
+	if !assigned {
+		return nil, errClassNotAssigned
+	}
+	rows, err := repository.database.Query(ctx, `
+		SELECT id, student_id, name, email, phone,
+			COALESCE(TO_CHAR(date_of_birth, 'YYYY-MM-DD'), ''), gender, address,
+			COALESCE(class_id, 0), (user_id IS NOT NULL), created_at, updated_at
+		FROM students WHERE class_id = $1
+		ORDER BY name, id LIMIT $2 OFFSET $3
+	`, classID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	students := make([]Student, 0)
+	for rows.Next() {
+		var student Student
+		if err := scanStudent(rows, &student); err != nil {
+			return nil, err
+		}
+		students = append(students, student)
+	}
+	return students, rows.Err()
+}
+
+func (repository *Repository) GetForTeacher(ctx context.Context, userID, studentID int64) (Student, error) {
+	return scanStudentQuery(repository.database.QueryRow(ctx, `
+		SELECT s.id, s.student_id, s.name, s.email, s.phone,
+			COALESCE(TO_CHAR(s.date_of_birth, 'YYYY-MM-DD'), ''), s.gender, s.address,
+			COALESCE(s.class_id, 0), (s.user_id IS NOT NULL), s.created_at, s.updated_at
+		FROM students s
+		JOIN classes c ON c.id = s.class_id
+		JOIN teachers t ON t.id = c.teacher_id
+		WHERE s.id = $1 AND t.user_id = $2
+	`, studentID, userID))
+}
+
 func (repository *Repository) Get(ctx context.Context, id int64) (Student, error) {
 	var student Student
 	err := repository.database.QueryRow(ctx, `
@@ -331,4 +405,5 @@ var (
 	errInvalidStudentAccount = errors.New("selected account must have the same email as this student and the STUDENT role")
 	errAccountConflict       = errors.New("student or account is already linked")
 	errProfileNotLinked      = errors.New("your login is not linked to a student profile yet; ask the school admin to link it")
+	errClassNotAssigned      = errors.New("this class is not assigned to your teacher account")
 )

@@ -43,6 +43,7 @@ func RegisterRoutes(
 ) {
 	adminOnly := requireRoles("ADMIN")
 	canViewStudents := requireRoles("ADMIN", "TEACHER")
+	teacherOnly := requireRoles("TEACHER")
 	studentOnly := requireRoles("STUDENT")
 
 	router.With(authenticate, adminOnly).Post("/api/v1/students", handler.Create)
@@ -52,6 +53,7 @@ func RegisterRoutes(
 	router.With(authenticate, adminOnly).Put("/api/v1/students/{id}", handler.Update)
 	router.With(authenticate, adminOnly).Put("/api/v1/students/{id}/account", handler.LinkAccount)
 	router.With(authenticate, adminOnly).Delete("/api/v1/students/{id}", handler.Delete)
+	router.With(authenticate, teacherOnly).Get("/api/v1/teacher/classes/{classID}/students", handler.ListAssignedClass)
 	router.With(authenticate, studentOnly).Get("/api/v1/dashboard/student", handler.Dashboard)
 }
 
@@ -138,7 +140,12 @@ func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	students, err := handler.repository.List(r.Context(), limit, (page-1)*limit)
+	var students []Student
+	if claims, ok := auth.ClaimsFromContext(r.Context()); ok && claims.Role == "TEACHER" {
+		students, err = handler.repository.ListForTeacher(r.Context(), claims.UserID, limit, (page-1)*limit)
+	} else {
+		students, err = handler.repository.List(r.Context(), limit, (page-1)*limit)
+	}
 	if err != nil {
 		writeStudentError(w, err)
 		return
@@ -150,12 +157,51 @@ func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (handler *Handler) ListAssignedClass(w http.ResponseWriter, r *http.Request) {
+	classID, err := strconv.ParseInt(chi.URLParam(r, "classID"), 10, 64)
+	if err != nil || classID < 1 {
+		writeStudentError(w, invalidRequest(fmt.Errorf("class ID must be a positive integer")))
+		return
+	}
+	page, err := positiveQueryInt(r.URL.Query(), "page", 1)
+	if err != nil {
+		writeStudentError(w, invalidRequest(err))
+		return
+	}
+	limit, err := positiveQueryInt(r.URL.Query(), "limit", 20)
+	if err != nil || limit > 100 {
+		writeStudentError(w, invalidRequest(fmt.Errorf("limit must be between 1 and 100")))
+		return
+	}
+	if page > int(^uint(0)>>1)/limit {
+		writeStudentError(w, invalidRequest(fmt.Errorf("page is too large")))
+		return
+	}
+	claims, ok := auth.ClaimsFromContext(r.Context())
+	if !ok {
+		writeStudentError(w, invalidRequest(fmt.Errorf("authentication required")))
+		return
+	}
+	students, err := handler.repository.ListForAssignedClass(r.Context(), claims.UserID, classID, limit, (page-1)*limit)
+	if err != nil {
+		writeStudentError(w, err)
+		return
+	}
+	writeStudentData(w, http.StatusOK, map[string]any{"students": students, "page": page, "limit": limit})
+}
+
 func (handler *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	id, ok := studentIDFromRequest(w, r)
 	if !ok {
 		return
 	}
-	student, err := handler.repository.Get(r.Context(), id)
+	var student Student
+	var err error
+	if claims, ok := auth.ClaimsFromContext(r.Context()); ok && claims.Role == "TEACHER" {
+		student, err = handler.repository.GetForTeacher(r.Context(), claims.UserID, id)
+	} else {
+		student, err = handler.repository.Get(r.Context(), id)
+	}
 	if err != nil {
 		writeStudentError(w, err)
 		return
@@ -299,6 +345,9 @@ func writeStudentError(w http.ResponseWriter, err error) {
 		status = http.StatusConflict
 		message = err.Error()
 	case errors.Is(err, errProfileNotLinked):
+		status = http.StatusForbidden
+		message = err.Error()
+	case errors.Is(err, errClassNotAssigned):
 		status = http.StatusForbidden
 		message = err.Error()
 	default:

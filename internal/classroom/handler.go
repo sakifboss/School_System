@@ -16,6 +16,10 @@ type Handler struct{ repository *Repository }
 
 type badRequestError struct{ message string }
 
+type teacherAssignmentInput struct {
+	TeacherID int64 `json:"teacher_id"`
+}
+
 func (err badRequestError) Error() string { return err.message }
 
 func NewHandler(repository *Repository) *Handler { return &Handler{repository: repository} }
@@ -26,8 +30,52 @@ func RegisterRoutes(router chi.Router, handler *Handler, authenticate func(http.
 	router.With(authenticate, adminOnly).Post("/api/v1/classes", handler.Create)
 	router.With(authenticate, authenticated).Get("/api/v1/classes", handler.List)
 	router.With(authenticate, authenticated).Get("/api/v1/classes/{id}", handler.Get)
+	router.With(authenticate, adminOnly).Put("/api/v1/classes/{id}/teacher", handler.AssignTeacher)
+	router.With(authenticate, adminOnly).Delete("/api/v1/classes/{id}/teacher", handler.UnassignTeacher)
 	router.With(authenticate, adminOnly).Put("/api/v1/classes/{id}", handler.Update)
 	router.With(authenticate, adminOnly).Delete("/api/v1/classes/{id}", handler.Delete)
+}
+
+func (handler *Handler) AssignTeacher(w http.ResponseWriter, r *http.Request) {
+	classID, ok := idFromRequest(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var values teacherAssignmentInput
+	if err := decoder.Decode(&values); err != nil {
+		writeError(w, badRequestError{message: "request body must be valid JSON"})
+		return
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeError(w, badRequestError{message: "request body must contain one JSON object"})
+		return
+	}
+	if values.TeacherID < 1 {
+		writeError(w, badRequestError{message: "teacher_id must be a positive integer"})
+		return
+	}
+	class, err := handler.repository.AssignTeacher(r.Context(), classID, &values.TeacherID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, class)
+}
+
+func (handler *Handler) UnassignTeacher(w http.ResponseWriter, r *http.Request) {
+	classID, ok := idFromRequest(w, r)
+	if !ok {
+		return
+	}
+	class, err := handler.repository.AssignTeacher(r.Context(), classID, nil)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, class)
 }
 
 func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -162,6 +210,8 @@ func writeError(w http.ResponseWriter, err error) {
 		status, message = http.StatusNotFound, "class not found"
 	case errors.Is(err, errConflict), errors.Is(err, errInUse):
 		status, message = http.StatusConflict, err.Error()
+	case errors.Is(err, errInvalidTeacher):
+		status, message = http.StatusBadRequest, err.Error()
 	default:
 		var requestError badRequestError
 		if errors.As(err, &requestError) {

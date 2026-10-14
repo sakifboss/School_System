@@ -16,7 +16,7 @@ API milestones 1–11 are complete, including JWT authentication, student/teache
 
 ## Web app
 
-The Next.js frontend includes Admin login/dashboard and management pages, student signup and portal pages, and a Teacher login/dashboard. Install Node.js (version 20.9 or newer), then from PowerShell run:
+The Next.js frontend includes Admin login/dashboard and management pages, student signup and portal pages, and a Teacher portal with assigned-class rosters and attendance. Install Node.js (version 20.9 or newer), then from PowerShell run:
 
 ```powershell
 cd web
@@ -70,8 +70,8 @@ Registration, login, and profile routes:
 | POST | `/api/v1/auth/login` | Public |
 | GET | `/api/v1/me` | Bearer token |
 | POST | `/api/v1/students` | ADMIN |
-| GET | `/api/v1/students?page=1&limit=20` | ADMIN, TEACHER |
-| GET | `/api/v1/students/{id}` | ADMIN, TEACHER |
+| GET | `/api/v1/students?page=1&limit=20` | ADMIN, TEACHER assigned students |
+| GET | `/api/v1/students/{id}` | ADMIN, TEACHER assigned student |
 | GET | `/api/v1/student-accounts` | ADMIN |
 | PUT | `/api/v1/students/{id}` | ADMIN |
 | PUT | `/api/v1/students/{id}/account` | ADMIN |
@@ -86,6 +86,8 @@ Registration, login, and profile routes:
 | POST | `/api/v1/classes` | ADMIN |
 | GET | `/api/v1/classes?page=1&limit=20` | ADMIN, TEACHER, STUDENT |
 | GET | `/api/v1/classes/{id}` | ADMIN, TEACHER, STUDENT |
+| PUT | `/api/v1/classes/{id}/teacher` | ADMIN |
+| DELETE | `/api/v1/classes/{id}/teacher` | ADMIN |
 | PUT | `/api/v1/classes/{id}` | ADMIN |
 | DELETE | `/api/v1/classes/{id}` | ADMIN |
 | POST | `/api/v1/subjects` | ADMIN |
@@ -93,16 +95,16 @@ Registration, login, and profile routes:
 | GET | `/api/v1/subjects/{id}` | ADMIN, TEACHER, STUDENT |
 | PUT | `/api/v1/subjects/{id}` | ADMIN |
 | DELETE | `/api/v1/subjects/{id}` | ADMIN |
-| POST | `/api/v1/attendance` | ADMIN, TEACHER |
-| GET | `/api/v1/attendance/student/{studentId}` | ADMIN, TEACHER, that STUDENT |
-| GET | `/api/v1/attendance/class/{classId}?date=YYYY-MM-DD` | ADMIN, TEACHER |
-| POST | `/api/v1/exams` | ADMIN, TEACHER |
+| POST | `/api/v1/attendance` | ADMIN, TEACHER assigned students |
+| GET | `/api/v1/attendance/student/{studentId}` | ADMIN, TEACHER assigned student, that STUDENT |
+| GET | `/api/v1/attendance/class/{classId}?date=YYYY-MM-DD` | ADMIN, TEACHER assigned class |
+| POST | `/api/v1/exams` | ADMIN, TEACHER assigned class |
 | GET | `/api/v1/exams?page=1&limit=20` | ADMIN, TEACHER, STUDENT |
 | GET | `/api/v1/exams/{id}` | ADMIN, TEACHER, STUDENT |
-| POST | `/api/v1/results` | ADMIN, TEACHER |
-| PUT | `/api/v1/results/{id}` | ADMIN, TEACHER |
-| GET | `/api/v1/results/student/{studentId}` | ADMIN, TEACHER, that STUDENT |
-| GET | `/api/v1/results/exam/{examId}` | ADMIN, TEACHER |
+| POST | `/api/v1/results` | ADMIN, TEACHER assigned class |
+| PUT | `/api/v1/results/{id}` | ADMIN, TEACHER assigned class |
+| GET | `/api/v1/results/student/{studentId}` | ADMIN, TEACHER assigned student, that STUDENT |
+| GET | `/api/v1/results/exam/{examId}` | ADMIN, TEACHER assigned class |
 | POST | `/api/v1/fees` | ADMIN |
 | GET | `/api/v1/fees?page=1&limit=20&status=UNPAID` | ADMIN |
 | GET | `/api/v1/fees/{id}` | ADMIN |
@@ -113,12 +115,14 @@ Registration, login, and profile routes:
 | GET | `/api/v1/dashboard/admin` | ADMIN |
 | GET | `/api/v1/dashboard/student` | linked STUDENT |
 | GET | `/api/v1/dashboard/teacher` | linked TEACHER |
+| GET | `/api/v1/teacher/classes` | TEACHER |
+| GET | `/api/v1/teacher/classes/{classId}/students` | TEACHER assigned to that class |
 
 The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours.
 
 Students can create an account from `/register` after the school Admin account exists. The Admin must create the student's school record, then link the registered login from the Students page. The login email must match the school record email, and the Admin should confirm the student's identity before linking. Until linked, the student dashboard shows a pending message. A linked student can view only their own dashboard, attendance, and results.
 
-To create a Teacher login, first add the teacher record. The teacher registers from `/register` using the email on that record. The Admin then opens Teachers and links the matching account; this changes the account role to TEACHER. The teacher must sign out and sign in again to receive a Teacher token. Teacher records are not assigned to individual classes yet, so the Teacher dashboard shows school-wide class and student totals.
+To create a Teacher login, first add the teacher record. The teacher registers from `/register` using the email on that record. The Admin then opens Teachers and links the matching account; this changes the account role to TEACHER. The teacher must sign out and sign in again to receive a Teacher token. The Admin assigns a teacher to each class from the Classes page. Teachers can view the rosters and manage attendance only for classes assigned to them.
 
 Example registration body:
 

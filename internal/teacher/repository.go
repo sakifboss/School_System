@@ -196,13 +196,41 @@ func (repository *Repository) Dashboard(ctx context.Context, userID int64) (Teac
 	if err != nil {
 		return TeacherDashboard{}, err
 	}
-	if err := repository.database.QueryRow(ctx, `SELECT COUNT(*) FROM students`).Scan(&dashboard.TotalStudents); err != nil {
+	classes, err := repository.AssignedClasses(ctx, userID)
+	if err != nil {
 		return TeacherDashboard{}, err
 	}
-	if err := repository.database.QueryRow(ctx, `SELECT COUNT(*) FROM classes`).Scan(&dashboard.TotalClasses); err != nil {
-		return TeacherDashboard{}, err
+	dashboard.AssignedClasses = classes
+	dashboard.TotalClasses = int64(len(classes))
+	for _, class := range classes {
+		dashboard.TotalStudents += class.StudentCount
 	}
 	return dashboard, nil
+}
+
+func (repository *Repository) AssignedClasses(ctx context.Context, userID int64) ([]AssignedClass, error) {
+	rows, err := repository.database.Query(ctx, `
+		SELECT c.id, c.name, c.section, COUNT(s.id)
+		FROM classes c
+		JOIN teachers t ON t.id = c.teacher_id
+		LEFT JOIN students s ON s.class_id = c.id
+		WHERE t.user_id = $1
+		GROUP BY c.id
+		ORDER BY c.name, c.section, c.id
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	classes := make([]AssignedClass, 0)
+	for rows.Next() {
+		var class AssignedClass
+		if err := rows.Scan(&class.ID, &class.Name, &class.Section, &class.StudentCount); err != nil {
+			return nil, err
+		}
+		classes = append(classes, class)
+	}
+	return classes, rows.Err()
 }
 
 type rowScanner interface {
