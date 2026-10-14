@@ -8,6 +8,7 @@ const links = [
   { id: "students", href: "/teacher/students", label: "My students", icon: "♙" },
   { id: "attendance", href: "/teacher/attendance", label: "Attendance", icon: "✓" },
   { id: "assessments", href: "/teacher/assessments", label: "Assessments", icon: "A+" },
+  { id: "results", href: "/teacher/results", label: "Results", icon: "R" },
   { id: "notices", href: "/teacher/notices", label: "Notices", icon: "!" },
 ] as const;
 
