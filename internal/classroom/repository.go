@@ -84,6 +84,7 @@ func (repository *Repository) AssignTeacher(ctx context.Context, classID int64, 
 	err := repository.database.QueryRow(ctx, `
 		UPDATE classes SET teacher_id = $2, updated_at = NOW()
 		WHERE id = $1
+			AND ($2::BIGINT IS NULL OR EXISTS (SELECT 1 FROM teachers WHERE id = $2 AND deleted_at IS NULL))
 		RETURNING id, name, section, COALESCE(teacher_id, 0), created_at, updated_at
 	`, classID, teacherID).Scan(&class.ID, &class.Name, &class.Section, &class.TeacherID, &class.CreatedAt, &class.UpdatedAt)
 	if err != nil {

@@ -81,7 +81,7 @@ func (repository *Repository) ListForStudentUser(ctx context.Context, userID int
 		SELECT COUNT(*)
 		FROM fees f
 		JOIN students s ON s.id = f.student_id
-		WHERE s.user_id = $1
+		WHERE s.user_id = $1 AND s.deleted_at IS NULL
 			AND ($2::TEXT = '' OR f.description ILIKE $2 ESCAPE '\')
 	`, userID, search).Scan(&total); err != nil {
 		return nil, 0, err
@@ -91,7 +91,7 @@ func (repository *Repository) ListForStudentUser(ctx context.Context, userID int
 			COALESCE(TO_CHAR(f.payment_date, 'YYYY-MM-DD'), ''), f.description, f.created_at, f.updated_at
 		FROM fees f
 		JOIN students s ON s.id = f.student_id
-		WHERE s.user_id = $1
+		WHERE s.user_id = $1 AND s.deleted_at IS NULL
 			AND ($2::TEXT = '' OR f.description ILIKE $2 ESCAPE '\')
 		ORDER BY f.created_at DESC, f.id DESC
 		LIMIT $3 OFFSET $4

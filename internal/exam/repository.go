@@ -19,7 +19,7 @@ func (repository *Repository) TeacherHasClass(ctx context.Context, userID, class
 		SELECT EXISTS (
 			SELECT 1 FROM classes c
 			JOIN teachers t ON t.id = c.teacher_id
-			WHERE c.id = $1 AND t.user_id = $2
+			WHERE c.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL
 		)
 	`, classID, userID).Scan(&assigned)
 	return assigned, err
@@ -85,7 +85,7 @@ func (repository *Repository) ListForTeacher(ctx context.Context, userID int64, 
 		FROM exams e
 		JOIN classes c ON c.id = e.class_id
 		JOIN teachers t ON t.id = c.teacher_id
-		WHERE t.user_id = $1
+		WHERE t.user_id = $1 AND t.deleted_at IS NULL
 			AND ($2::TEXT = '' OR e.name ILIKE $2 ESCAPE '\' OR c.name ILIKE $2 ESCAPE '\')
 	`, userID, search).Scan(&total); err != nil {
 		return nil, 0, err
@@ -95,7 +95,7 @@ func (repository *Repository) ListForTeacher(ctx context.Context, userID int64, 
 		FROM exams e
 		JOIN classes c ON c.id = e.class_id
 		JOIN teachers t ON t.id = c.teacher_id
-		WHERE t.user_id = $1
+		WHERE t.user_id = $1 AND t.deleted_at IS NULL
 			AND ($2::TEXT = '' OR e.name ILIKE $2 ESCAPE '\' OR c.name ILIKE $2 ESCAPE '\')
 		ORDER BY e.exam_date DESC, e.id DESC
 		LIMIT $3 OFFSET $4
@@ -135,7 +135,7 @@ func (repository *Repository) GetForTeacher(ctx context.Context, userID, examID 
 		FROM exams e
 		JOIN classes c ON c.id = e.class_id
 		JOIN teachers t ON t.id = c.teacher_id
-		WHERE e.id = $1 AND t.user_id = $2
+		WHERE e.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL
 	`, examID, userID).Scan(&exam.ID, &exam.Name, &exam.ClassID, &exam.ClassName, &exam.ExamDate, &exam.CreatedAt)
 	return exam, err
 }

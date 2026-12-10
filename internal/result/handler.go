@@ -58,7 +58,7 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 				JOIN exams e ON e.id = $2 AND e.class_id = s.class_id
 				JOIN classes c ON c.id = e.class_id
 				JOIN teachers t ON t.id = c.teacher_id
-				WHERE s.id = $1 AND t.user_id = $3
+				WHERE s.id = $1 AND t.user_id = $3 AND s.deleted_at IS NULL AND t.deleted_at IS NULL
 			)
 		`, values.StudentID, values.ExamID, claims.UserID).Scan(&assigned)
 		if err != nil {
@@ -91,7 +91,7 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 	if claims.Role == "STUDENT" {
 		var isOwnProfile bool
 		err := handler.database.QueryRow(r.Context(), `
-			SELECT EXISTS (SELECT 1 FROM students WHERE id = $1 AND user_id = $2)
+			SELECT EXISTS (SELECT 1 FROM students WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL)
 		`, studentID, claims.UserID).Scan(&isOwnProfile)
 		if err != nil {
 			writeError(w, err)
@@ -108,7 +108,7 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 				SELECT 1 FROM students s
 				JOIN classes c ON c.id = s.class_id
 				JOIN teachers t ON t.id = c.teacher_id
-				WHERE s.id = $1 AND t.user_id = $2
+				WHERE s.id = $1 AND t.user_id = $2 AND s.deleted_at IS NULL AND t.deleted_at IS NULL
 			)
 		`, studentID, claims.UserID).Scan(&isAssignedStudent)
 		if err != nil {
@@ -154,7 +154,7 @@ func (handler *Handler) ListForExam(w http.ResponseWriter, r *http.Request) {
 				SELECT 1 FROM exams e
 				JOIN classes c ON c.id = e.class_id
 				JOIN teachers t ON t.id = c.teacher_id
-				WHERE e.id = $1 AND t.user_id = $2
+				WHERE e.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL
 			)
 		`, examID, claims.UserID).Scan(&isAssignedExam)
 		if err != nil {
@@ -189,10 +189,11 @@ func (handler *Handler) UpdateMarks(w http.ResponseWriter, r *http.Request) {
 		err := handler.database.QueryRow(r.Context(), `
 			SELECT EXISTS (
 				SELECT 1 FROM results r
+				JOIN students s ON s.id = r.student_id
 				JOIN exams e ON e.id = r.exam_id
 			JOIN classes c ON c.id = e.class_id
 			JOIN teachers t ON t.id = c.teacher_id
-			WHERE r.id = $1 AND t.user_id = $2
+			WHERE r.id = $1 AND t.user_id = $2 AND s.deleted_at IS NULL AND t.deleted_at IS NULL
 			)
 		`, id, claims.UserID).Scan(&isAssignedResult)
 		if err != nil {

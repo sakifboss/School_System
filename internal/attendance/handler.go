@@ -59,7 +59,7 @@ func (handler *Handler) Mark(w http.ResponseWriter, r *http.Request) {
 				SELECT 1 FROM students s
 				JOIN classes c ON c.id = s.class_id
 				JOIN teachers t ON t.id = c.teacher_id
-				WHERE s.id = $1 AND t.user_id = $2
+				WHERE s.id = $1 AND t.user_id = $2 AND s.deleted_at IS NULL AND t.deleted_at IS NULL
 			)
 		`, request.StudentID, claims.UserID).Scan(&assigned)
 		if err != nil {
@@ -93,7 +93,7 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 	if claims.Role == "STUDENT" {
 		var isOwnProfile bool
 		err := handler.database.QueryRow(r.Context(), `
-			SELECT EXISTS (SELECT 1 FROM students WHERE id = $1 AND user_id = $2)
+			SELECT EXISTS (SELECT 1 FROM students WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL)
 		`, studentID, claims.UserID).Scan(&isOwnProfile)
 		if err != nil {
 			writeError(w, err)
@@ -110,7 +110,7 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 				SELECT 1 FROM students s
 				JOIN classes c ON c.id = s.class_id
 				JOIN teachers t ON t.id = c.teacher_id
-				WHERE s.id = $1 AND t.user_id = $2
+				WHERE s.id = $1 AND t.user_id = $2 AND s.deleted_at IS NULL AND t.deleted_at IS NULL
 			)
 		`, studentID, claims.UserID).Scan(&isAssignedStudent)
 		if err != nil {
@@ -158,7 +158,7 @@ func (handler *Handler) ListForClass(w http.ResponseWriter, r *http.Request) {
 			SELECT EXISTS (
 				SELECT 1 FROM classes c
 				JOIN teachers t ON t.id = c.teacher_id
-				WHERE c.id = $1 AND t.user_id = $2
+				WHERE c.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL
 			)
 		`, classID, claims.UserID).Scan(&isAssignedClass)
 		if err != nil {

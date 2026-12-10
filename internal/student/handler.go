@@ -210,7 +210,7 @@ func (handler *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		writeStudentError(w, err)
 		return
 	}
-	writeStudentData(w, http.StatusOK, map[string]string{"message": "student deleted"})
+	writeStudentData(w, http.StatusOK, map[string]string{"message": "student archived"})
 }
 
 func readAndValidateInput(w http.ResponseWriter, r *http.Request) (input, bool) {

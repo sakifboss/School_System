@@ -43,14 +43,16 @@ func (repository *Repository) List(ctx context.Context, search string, limit, of
 	var total int64
 	if err := repository.database.QueryRow(ctx, `
 		SELECT COUNT(*) FROM teachers
-		WHERE ($1::TEXT = '' OR name ILIKE $1 ESCAPE '\' OR teacher_id ILIKE $1 ESCAPE '\' OR email ILIKE $1 ESCAPE '\' OR subject ILIKE $1 ESCAPE '\')
+		WHERE deleted_at IS NULL
+			AND ($1::TEXT = '' OR name ILIKE $1 ESCAPE '\' OR teacher_id ILIKE $1 ESCAPE '\' OR email ILIKE $1 ESCAPE '\' OR subject ILIKE $1 ESCAPE '\')
 	`, search).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := repository.database.Query(ctx, `
 		SELECT id, teacher_id, name, email, phone, subject, (user_id IS NOT NULL), created_at, updated_at
 		FROM teachers
-		WHERE ($1::TEXT = '' OR name ILIKE $1 ESCAPE '\' OR teacher_id ILIKE $1 ESCAPE '\' OR email ILIKE $1 ESCAPE '\' OR subject ILIKE $1 ESCAPE '\')
+		WHERE deleted_at IS NULL
+			AND ($1::TEXT = '' OR name ILIKE $1 ESCAPE '\' OR teacher_id ILIKE $1 ESCAPE '\' OR email ILIKE $1 ESCAPE '\' OR subject ILIKE $1 ESCAPE '\')
 		ORDER BY id LIMIT $2 OFFSET $3
 	`, search, limit, offset)
 	if err != nil {
@@ -76,7 +78,7 @@ func (repository *Repository) Get(ctx context.Context, id int64) (Teacher, error
 	var teacher Teacher
 	err := repository.database.QueryRow(ctx, `
 		SELECT id, teacher_id, name, email, phone, subject, (user_id IS NOT NULL), created_at, updated_at
-		FROM teachers WHERE id = $1
+		FROM teachers WHERE id = $1 AND deleted_at IS NULL
 	`, id).Scan(
 		&teacher.ID, &teacher.TeacherID, &teacher.Name, &teacher.Email, &teacher.Phone,
 		&teacher.Subject, &teacher.AccountLinked, &teacher.CreatedAt, &teacher.UpdatedAt,
@@ -92,7 +94,7 @@ func (repository *Repository) Update(ctx context.Context, id int64, values input
 	err := repository.database.QueryRow(ctx, `
 		UPDATE teachers SET
 			teacher_id = $2, name = $3, email = $4, phone = $5, subject = $6, updated_at = NOW()
-		WHERE id = $1
+		WHERE id = $1 AND deleted_at IS NULL
 		RETURNING id, teacher_id, name, email, phone, subject, (user_id IS NOT NULL), created_at, updated_at
 	`, id, values.TeacherID, values.Name, values.Email, values.Phone, values.Subject).Scan(
 		&teacher.ID, &teacher.TeacherID, &teacher.Name, &teacher.Email, &teacher.Phone,
@@ -108,7 +110,7 @@ func (repository *Repository) Update(ctx context.Context, id int64, values input
 }
 
 func (repository *Repository) Delete(ctx context.Context, id int64) error {
-	result, err := repository.database.Exec(ctx, `DELETE FROM teachers WHERE id = $1`, id)
+	result, err := repository.database.Exec(ctx, `UPDATE teachers SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL`, id)
 	if err != nil {
 		return err
 	}
@@ -152,7 +154,7 @@ func (repository *Repository) LinkAccount(ctx context.Context, teacherID, userID
 
 	var teacherEmail string
 	var currentUserID pgtype.Int8
-	if err := tx.QueryRow(ctx, `SELECT email, user_id FROM teachers WHERE id = $1 FOR UPDATE`, teacherID).Scan(&teacherEmail, &currentUserID); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT email, user_id FROM teachers WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, teacherID).Scan(&teacherEmail, &currentUserID); err != nil {
 		return Teacher{}, err
 	}
 	if currentUserID.Valid {
@@ -162,7 +164,7 @@ func (repository *Repository) LinkAccount(ctx context.Context, teacherID, userID
 		var teacher Teacher
 		err := scanTeacher(tx.QueryRow(ctx, `
 			SELECT id, teacher_id, name, email, phone, subject, (user_id IS NOT NULL), created_at, updated_at
-			FROM teachers WHERE id = $1
+			FROM teachers WHERE id = $1 AND deleted_at IS NULL
 		`, teacherID), &teacher)
 		return teacher, err
 	}
@@ -197,7 +199,7 @@ func (repository *Repository) Dashboard(ctx context.Context, userID int64) (Teac
 	var dashboard TeacherDashboard
 	err := repository.database.QueryRow(ctx, `
 		SELECT id, teacher_id, name, email, phone, subject, (user_id IS NOT NULL), created_at, updated_at
-		FROM teachers WHERE user_id = $1
+		FROM teachers WHERE user_id = $1 AND deleted_at IS NULL
 	`, userID).Scan(
 		&dashboard.Profile.ID, &dashboard.Profile.TeacherID, &dashboard.Profile.Name,
 		&dashboard.Profile.Email, &dashboard.Profile.Phone, &dashboard.Profile.Subject,
@@ -267,8 +269,8 @@ func (repository *Repository) AssignedClasses(ctx context.Context, userID int64)
 		SELECT c.id, c.name, c.section, COUNT(s.id)
 		FROM classes c
 		JOIN teachers t ON t.id = c.teacher_id
-		LEFT JOIN students s ON s.class_id = c.id
-		WHERE t.user_id = $1
+		LEFT JOIN students s ON s.class_id = c.id AND s.deleted_at IS NULL
+		WHERE t.user_id = $1 AND t.deleted_at IS NULL
 		GROUP BY c.id
 		ORDER BY c.name, c.section, c.id
 	`, userID)
