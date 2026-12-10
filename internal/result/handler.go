@@ -1,16 +1,14 @@
 package result
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"school-management/internal/auth"
+	"school-management/internal/httpx"
 )
 
 type Handler struct {
@@ -39,16 +37,8 @@ func RegisterRoutes(router chi.Router, handler *Handler, authenticate func(http.
 }
 
 func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
 	var values input
-	if err := decoder.Decode(&values); err != nil {
-		writeError(w, badRequestError{message: "request body must be valid JSON"})
-		return
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(w, badRequestError{message: "request body must contain one JSON object"})
+	if !httpx.DecodeJSON(w, r, &values) {
 		return
 	}
 	if values.StudentID < 1 || values.ExamID < 1 || values.SubjectID < 1 {
@@ -212,16 +202,8 @@ func (handler *Handler) UpdateMarks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
 	var values updateRequest
-	if err := decoder.Decode(&values); err != nil {
-		writeError(w, badRequestError{message: "request body must be valid JSON"})
-		return
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(w, badRequestError{message: "request body must contain one JSON object"})
+	if !httpx.DecodeJSON(w, r, &values) {
 		return
 	}
 	grade, err := CalculateGrade(values.Marks)
@@ -238,38 +220,18 @@ func (handler *Handler) UpdateMarks(w http.ResponseWriter, r *http.Request) {
 }
 
 func pagination(w http.ResponseWriter, r *http.Request) (int, int, bool) {
-	page, err := parsePositiveInt(r.URL.Query().Get("page"), 1)
+	page, limit, err := httpx.Pagination(r)
 	if err != nil {
-		writeError(w, err)
-		return 0, 0, false
-	}
-	limit, err := parsePositiveInt(r.URL.Query().Get("limit"), 20)
-	if err != nil || limit > 100 {
-		writeError(w, badRequestError{message: "limit must be between 1 and 100"})
-		return 0, 0, false
-	}
-	if page > int(^uint(0)>>1)/limit {
-		writeError(w, badRequestError{message: "page is too large"})
+		writeError(w, badRequestError{message: err.Error()})
 		return 0, 0, false
 	}
 	return page, limit, true
 }
 
-func parsePositiveInt(value string, defaultValue int) (int, error) {
-	if value == "" {
-		return defaultValue, nil
-	}
-	parsed, err := strconv.Atoi(value)
-	if err != nil || parsed < 1 {
-		return 0, badRequestError{message: "page and limit must be positive integers"}
-	}
-	return parsed, nil
-}
-
 func pathID(w http.ResponseWriter, r *http.Request, parameter, label string) (int64, bool) {
-	id, err := strconv.ParseInt(chi.URLParam(r, parameter), 10, 64)
-	if err != nil || id < 1 {
-		writeError(w, badRequestError{message: label + " must be a positive integer"})
+	id, err := httpx.PathID(r, parameter, label)
+	if err != nil {
+		writeError(w, badRequestError{message: err.Error()})
 		return 0, false
 	}
 	return id, true
@@ -295,15 +257,11 @@ func writeError(w http.ResponseWriter, err error) {
 			status, message = http.StatusBadRequest, requestError.Error()
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": message}})
+	httpx.WriteError(w, status, message)
 }
 
 func writeData(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	httpx.WriteData(w, status, data)
 }
 
 var (

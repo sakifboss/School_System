@@ -1,10 +1,8 @@
 package student
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/mail"
 	"net/url"
@@ -15,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"school-management/internal/auth"
+	"school-management/internal/httpx"
 )
 
 type Handler struct {
@@ -71,16 +70,8 @@ func (handler *Handler) LinkAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
 	var values linkAccountInput
-	if err := decoder.Decode(&values); err != nil {
-		writeStudentError(w, invalidRequest(fmt.Errorf("request body must be valid JSON")))
-		return
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeStudentError(w, invalidRequest(fmt.Errorf("request body must contain one JSON object")))
+	if !httpx.DecodeJSON(w, r, &values) {
 		return
 	}
 	if values.UserID < 1 {
@@ -239,16 +230,8 @@ func (handler *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func readAndValidateInput(w http.ResponseWriter, r *http.Request) (input, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
 	var values input
-	if err := decoder.Decode(&values); err != nil {
-		writeStudentError(w, invalidRequest(fmt.Errorf("request body must be valid JSON")))
-		return input{}, false
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeStudentError(w, invalidRequest(fmt.Errorf("request body must contain one JSON object")))
+	if !httpx.DecodeJSON(w, r, &values) {
 		return input{}, false
 	}
 
@@ -357,13 +340,9 @@ func writeStudentError(w http.ResponseWriter, err error) {
 			message = requestError.Error()
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": message}})
+	httpx.WriteError(w, status, message)
 }
 
 func writeStudentData(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	httpx.WriteData(w, status, data)
 }
