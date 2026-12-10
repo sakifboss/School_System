@@ -102,8 +102,21 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	paymentDate = useSchoolTodayIfNeeded(values.Status, paymentDate, handler.timezone)
+	values.PaymentMethod = strings.ToUpper(strings.TrimSpace(values.PaymentMethod))
+	if !validPaymentMethod(values.PaymentMethod) {
+		writeError(w, badRequestError{message: "payment_method must be CASH, BKASH, BANK, CARD or OTHER"})
+		return
+	}
+	if values.Status == "UNPAID" {
+		values.PaymentMethod = ""
+	}
+	dueDate, err := parseDueDate(values.DueDate)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
 
-	fee, err := handler.repository.Create(r.Context(), values, paymentDate)
+	fee, err := handler.repository.Create(r.Context(), values, paymentDate, dueDate)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -131,7 +144,18 @@ func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	search := httpx.SearchPattern(r.URL.Query().Get("search"))
-	fees, total, err := handler.repository.List(r.Context(), studentID, status, search, limit, (page-1)*limit)
+	overdueOnly := false
+	if value := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("overdue"))); value != "" {
+		switch value {
+		case "true", "1":
+			overdueOnly = true
+		case "false", "0":
+		default:
+			writeError(w, badRequestError{message: "overdue must be true or false"})
+			return
+		}
+	}
+	fees, total, err := handler.repository.List(r.Context(), studentID, status, search, overdueOnly, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -176,7 +200,12 @@ func (handler *Handler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	paymentDate = useSchoolTodayIfNeeded(values.Status, paymentDate, handler.timezone)
-	fee, err := handler.repository.UpdateStatus(r.Context(), id, values.Status, paymentDate)
+	values.PaymentMethod = strings.ToUpper(strings.TrimSpace(values.PaymentMethod))
+	if !validPaymentMethod(values.PaymentMethod) {
+		writeError(w, badRequestError{message: "payment_method must be CASH, BKASH, BANK, CARD or OTHER"})
+		return
+	}
+	fee, err := handler.repository.UpdateStatus(r.Context(), id, values.Status, paymentDate, values.PaymentMethod)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -224,6 +253,25 @@ func useSchoolTodayIfNeeded(status string, paymentDate *time.Time, timezone stri
 }
 
 func validStatus(status string) bool { return status == "PAID" || status == "UNPAID" }
+
+func validPaymentMethod(method string) bool {
+	switch method {
+	case "", "CASH", "BKASH", "BANK", "CARD", "OTHER":
+		return true
+	}
+	return false
+}
+
+func parseDueDate(value string) (*time.Time, error) {
+	if value == "" {
+		return nil, nil
+	}
+	date, err := time.Parse(time.DateOnly, value)
+	if err != nil || date.Format(time.DateOnly) != value {
+		return nil, badRequestError{message: "due_date must use YYYY-MM-DD format"}
+	}
+	return &date, nil
+}
 
 func pagination(w http.ResponseWriter, r *http.Request) (int, int, bool) {
 	page, limit, err := httpx.Pagination(r)

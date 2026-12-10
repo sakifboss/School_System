@@ -71,7 +71,7 @@ func main() {
 	exam.RegisterRoutes(router, examHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
 	resultHandler := result.NewHandler(result.NewRepository(db), db)
 	result.RegisterRoutes(router, resultHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
-	feeHandler := fee.NewHandler(fee.NewRepository(db), appConfig.SchoolTimezone)
+	feeHandler := fee.NewHandler(fee.NewRepository(db, appConfig.SchoolTimezone), appConfig.SchoolTimezone)
 	fee.RegisterRoutes(router, feeHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
 	noticeHandler := notice.NewHandler(notice.NewRepository(db))
 	notice.RegisterRoutes(router, noticeHandler, authHandler.AuthenticationMiddleware(), authHandler.RequireRoles)
