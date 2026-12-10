@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { storedToken, storedUserRaw, clearAuth } from "@/lib/auth";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@/lib/api";
@@ -35,8 +36,7 @@ export default function AdminDashboardPage() {
     } catch (requestError) {
       const message = requestError instanceof Error ? requestError.message : "Could not load dashboard.";
       if (message.includes("token") || message.includes("authentication")) {
-        sessionStorage.removeItem("school_token");
-        sessionStorage.removeItem("school_user");
+        clearAuth();
         router.replace("/login");
         return;
       }
@@ -45,8 +45,8 @@ export default function AdminDashboardPage() {
   }, [router]);
 
   useEffect(() => {
-    const savedToken = sessionStorage.getItem("school_token");
-    if (!savedToken || !sessionStorage.getItem("school_user")) {
+    const savedToken = storedToken();
+    if (!savedToken || !storedUserRaw()) {
       router.replace("/login");
       return;
     }
@@ -57,8 +57,7 @@ export default function AdminDashboardPage() {
   }, [loadDashboard, router]);
 
   function signOut() {
-    sessionStorage.removeItem("school_token");
-    sessionStorage.removeItem("school_user");
+    clearAuth();
     router.replace("/login");
   }
 

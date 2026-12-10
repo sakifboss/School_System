@@ -16,8 +16,8 @@ func (repository *Repository) AdminSummary(ctx context.Context) (Summary, error)
 	var summary Summary
 	err := repository.database.QueryRow(ctx, `
 		SELECT
-			(SELECT COUNT(*) FROM students),
-			(SELECT COUNT(*) FROM teachers),
+			(SELECT COUNT(*) FROM students WHERE deleted_at IS NULL),
+			(SELECT COUNT(*) FROM teachers WHERE deleted_at IS NULL),
 			(SELECT COUNT(*) FROM classes),
 			(SELECT COUNT(*) FROM subjects),
 			(SELECT COUNT(*) FROM fees WHERE status = 'UNPAID'),

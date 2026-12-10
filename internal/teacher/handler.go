@@ -1,10 +1,8 @@
 package teacher
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/mail"
 	"strconv"
@@ -13,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"school-management/internal/auth"
+	"school-management/internal/httpx"
 )
 
 type Handler struct {
@@ -62,16 +61,8 @@ func (handler *Handler) LinkAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
 	var values linkAccountInput
-	if err := decoder.Decode(&values); err != nil {
-		writeError(w, badRequestError{message: "request body must be valid JSON"})
-		return
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(w, badRequestError{message: "request body must contain one JSON object"})
+	if !httpx.DecodeJSON(w, r, &values) {
 		return
 	}
 	if values.UserID < 1 {
@@ -128,27 +119,18 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
-	page, err := parsePageValue(r.URL.Query().Get("page"), 1)
+	page, limit, err := httpx.Pagination(r)
+	if err != nil {
+		writeError(w, badRequestError{message: err.Error()})
+		return
+	}
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
+	teachers, total, err := handler.repository.List(r.Context(), search, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	limit, err := parsePageValue(r.URL.Query().Get("limit"), 20)
-	if err != nil || limit > 100 {
-		writeError(w, badRequestError{message: "limit must be between 1 and 100"})
-		return
-	}
-	maxInt := int(^uint(0) >> 1)
-	if page > maxInt/limit {
-		writeError(w, badRequestError{message: "page is too large"})
-		return
-	}
-	teachers, err := handler.repository.List(r.Context(), limit, (page-1)*limit)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeData(w, http.StatusOK, map[string]any{"teachers": teachers, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"teachers": teachers, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -190,20 +172,12 @@ func (handler *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]string{"message": "teacher deleted"})
+	writeData(w, http.StatusOK, map[string]string{"message": "teacher archived"})
 }
 
 func readAndValidateInput(w http.ResponseWriter, r *http.Request) (input, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
 	var values input
-	if err := decoder.Decode(&values); err != nil {
-		writeError(w, badRequestError{message: "request body must be valid JSON"})
-		return input{}, false
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(w, badRequestError{message: "request body must contain one JSON object"})
+	if !httpx.DecodeJSON(w, r, &values) {
 		return input{}, false
 	}
 
@@ -242,17 +216,6 @@ func validate(values input) error {
 	return nil
 }
 
-func parsePageValue(value string, defaultValue int) (int, error) {
-	if value == "" {
-		return defaultValue, nil
-	}
-	page, err := strconv.Atoi(value)
-	if err != nil || page < 1 {
-		return 0, badRequestError{message: "page and limit must be positive integers"}
-	}
-	return page, nil
-}
-
 func idFromRequest(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil || id < 1 {
@@ -288,13 +251,9 @@ func writeError(w http.ResponseWriter, err error) {
 			message = requestError.Error()
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": message}})
+	httpx.WriteError(w, status, message)
 }
 
 func writeData(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	httpx.WriteData(w, status, data)
 }

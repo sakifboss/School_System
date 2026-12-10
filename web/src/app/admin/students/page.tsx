@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { storedToken, clearAuth } from "@/lib/auth";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiRequest } from "@/lib/api";
+import { apiRequest, fetchAllPages } from "@/lib/api";
+import { PaginationControls } from "@/components/pagination-controls";
 
 type Student = {
   id: number;
@@ -20,11 +22,11 @@ type Student = {
 };
 type SchoolClass = { id: number; name: string; section: string };
 type StudentAccount = { id: number; name: string; email: string; created_at: string };
-type StudentsResponse = { data: { students: Student[]; page: number; limit: number } };
-type ClassesResponse = { data: { classes: SchoolClass[] } };
+type StudentsResponse = { data: { students: Student[]; page: number; limit: number; total: number } };
 type AccountsResponse = { data: { accounts: StudentAccount[] } };
 type CreatedStudentResponse = { data: Student };
 
+const PAGE_SIZE = 20;
 const emptyForm = { student_id: "", name: "", email: "", phone: "", date_of_birth: "", gender: "", address: "", class_id: "" };
 
 export default function AdminStudentsPage() {
@@ -34,6 +36,8 @@ export default function AdminStudentsPage() {
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [accounts, setAccounts] = useState<StudentAccount[]>([]);
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [linkingStudent, setLinkingStudent] = useState<Student | null>(null);
@@ -44,23 +48,25 @@ export default function AdminStudentsPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const loadPage = useCallback(async (accessToken: string) => {
+  const loadPage = useCallback(async (accessToken: string, pageToLoad: number, searchTerm: string) => {
     await Promise.resolve();
     try {
-      const [studentResponse, classResponse, accountResponse] = await Promise.all([
-        apiRequest<StudentsResponse>("/api/v1/students?page=1&limit=100", accessToken),
-        apiRequest<ClassesResponse>("/api/v1/classes?page=1&limit=100", accessToken),
+      const query = new URLSearchParams({ page: String(pageToLoad), limit: String(PAGE_SIZE) });
+      if (searchTerm.trim()) query.set("search", searchTerm.trim());
+      const [studentResponse, classList, accountResponse] = await Promise.all([
+        apiRequest<StudentsResponse>(`/api/v1/students?${query.toString()}`, accessToken),
+        fetchAllPages<SchoolClass>("/api/v1/classes", accessToken, "classes"),
         apiRequest<AccountsResponse>("/api/v1/student-accounts", accessToken),
       ]);
       setStudents(studentResponse.data.students);
-      setClasses(classResponse.data.classes);
+      setTotal(studentResponse.data.total ?? studentResponse.data.students.length);
+      setClasses(classList);
       setAccounts(accountResponse.data.accounts);
       setError("");
     } catch (requestError) {
       const message = requestError instanceof Error ? requestError.message : "Could not load student records.";
       if (message.includes("token") || message.includes("authentication")) {
-        sessionStorage.removeItem("school_token");
-        sessionStorage.removeItem("school_user");
+        clearAuth();
         router.replace("/login");
         return;
       }
@@ -71,19 +77,29 @@ export default function AdminStudentsPage() {
   }, [router]);
 
   useEffect(() => {
-    const savedToken = sessionStorage.getItem("school_token");
+    const savedToken = storedToken();
     if (!savedToken) { router.replace("/login"); return; }
     token.current = savedToken;
     let active = true;
-    queueMicrotask(() => { if (active) void loadPage(savedToken); });
+    queueMicrotask(() => { if (active) void loadPage(savedToken, 1, ""); });
     return () => { active = false; };
   }, [loadPage, router]);
 
-  const filteredStudents = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    if (!term) return students;
-    return students.filter((student) => [student.student_id, student.name, student.email, student.phone].some((value) => value.toLowerCase().includes(term)));
-  }, [students, search]);
+  const firstSearchRun = useRef(true);
+  useEffect(() => {
+    if (firstSearchRun.current) { firstSearchRun.current = false; return; }
+    if (!token.current) return;
+    const timer = setTimeout(() => {
+      setPage(1);
+      void loadPage(token.current, 1, search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, loadPage]);
+
+  function goToPage(nextPage: number) {
+    setPage(nextPage);
+    void loadPage(token.current, nextPage, search);
+  }
 
   async function createStudent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -108,7 +124,7 @@ export default function AdminStudentsPage() {
       setForm(emptyForm);
       setShowForm(false);
       setSuccess("Student added successfully.");
-      await loadPage(token.current);
+      await loadPage(token.current, page, search);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not add student.");
     } finally {
@@ -130,7 +146,7 @@ export default function AdminStudentsPage() {
       setLinkingStudent(null);
       setSelectedAccountID("");
       setSuccess(`Login linked to ${linkingStudent.name}.`);
-      await loadPage(token.current);
+      await loadPage(token.current, page, search);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not link this login.");
     } finally {
@@ -139,8 +155,7 @@ export default function AdminStudentsPage() {
   }
 
   function signOut() {
-    sessionStorage.removeItem("school_token");
-    sessionStorage.removeItem("school_user");
+    clearAuth();
     router.replace("/login");
   }
 
@@ -197,8 +212,9 @@ export default function AdminStudentsPage() {
             <div className="student-form-actions"><button className="secondary-button" type="button" onClick={() => { setShowForm(false); setForm(emptyForm); }}>Cancel</button><button className="add-button" type="submit" disabled={saving}>{saving ? "Saving…" : "Save student"}</button></div>
           </form>}
           <section className="panel student-list-panel">
-            <div className="student-list-heading"><div><h2 className="panel-title">All students</h2><span className="panel-note">{students.length} shown · first 100 records</span></div><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search students" aria-label="Search students" /></div>
-            {loading ? <div className="empty-state">Loading students…</div> : filteredStudents.length === 0 ? <div className="empty-state">{search ? "No students match your search." : "No students yet. Add the first student to get started."}</div> : <div className="table-scroll"><table className="student-table"><thead><tr><th>Student</th><th>Student ID</th><th>Class</th><th>Phone</th><th>Email</th><th>Login</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><div className="student-name-cell"><span className="student-avatar">{student.name.slice(0, 1).toUpperCase()}</span><span>{student.name}</span></div></td><td><span className="id-badge">{student.student_id}</span></td><td>{className(student.class_id)}</td><td>{student.phone || "—"}</td><td>{student.email}</td><td>{student.account_linked ? <span className="id-badge">Linked</span> : <button className="table-action" onClick={() => { setLinkingStudent(student); setSelectedAccountID(""); setError(""); }}>Link login</button>}</td></tr>)}</tbody></table></div>}
+            <div className="student-list-heading"><div><h2 className="panel-title">All students</h2><span className="panel-note">{total} students</span></div><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search students" aria-label="Search students" /></div>
+            {loading ? <div className="empty-state">Loading students…</div> : students.length === 0 ? <div className="empty-state">{search ? "No students match your search." : "No students yet. Add the first student to get started."}</div> : <div className="table-scroll"><table className="student-table"><thead><tr><th>Student</th><th>Student ID</th><th>Class</th><th>Phone</th><th>Email</th><th>Login</th></tr></thead><tbody>{students.map((student) => <tr key={student.id}><td><div className="student-name-cell"><span className="student-avatar">{student.name.slice(0, 1).toUpperCase()}</span><span>{student.name}</span></div></td><td><span className="id-badge">{student.student_id}</span></td><td>{className(student.class_id)}</td><td>{student.phone || "—"}</td><td>{student.email}</td><td>{student.account_linked ? <span className="id-badge">Linked</span> : <button className="table-action" onClick={() => { setLinkingStudent(student); setSelectedAccountID(""); setError(""); }}>Link login</button>}</td></tr>)}</tbody></table></div>}
+            <PaginationControls page={page} limit={PAGE_SIZE} total={total} onPage={goToPage} />
           </section>
         </section>
       </main>

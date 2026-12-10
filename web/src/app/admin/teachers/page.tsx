@@ -1,16 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { storedToken, clearAuth } from "@/lib/auth";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@/lib/api";
+import { PaginationControls } from "@/components/pagination-controls";
 
 type Teacher = { id: number; teacher_id: string; name: string; email: string; phone: string; subject: string; account_linked: boolean };
 type TeacherAccount = { id: number; name: string; email: string };
-type TeachersResponse = { data: { teachers: Teacher[]; page: number; limit: number } };
+type TeachersResponse = { data: { teachers: Teacher[]; page: number; limit: number; total: number } };
 type TeacherAccountsResponse = { data: { accounts: TeacherAccount[] } };
 type CreatedTeacherResponse = { data: Teacher };
+const PAGE_SIZE = 20;
 const emptyForm = { teacher_id: "", name: "", email: "", phone: "", subject: "" };
 
 export default function AdminTeachersPage() {
@@ -22,6 +25,8 @@ export default function AdminTeachersPage() {
   const [selectedAccount, setSelectedAccount] = useState("");
   const [linking, setLinking] = useState(false);
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [loading, setLoading] = useState(true);
@@ -29,21 +34,23 @@ export default function AdminTeachersPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const loadTeachers = useCallback(async (accessToken: string) => {
+  const loadTeachers = useCallback(async (accessToken: string, pageToLoad: number, searchTerm: string) => {
     await Promise.resolve();
     try {
+      const query = new URLSearchParams({ page: String(pageToLoad), limit: String(PAGE_SIZE) });
+      if (searchTerm.trim()) query.set("search", searchTerm.trim());
       const [response, accountResponse] = await Promise.all([
-        apiRequest<TeachersResponse>("/api/v1/teachers?page=1&limit=100", accessToken),
+        apiRequest<TeachersResponse>(`/api/v1/teachers?${query.toString()}`, accessToken),
         apiRequest<TeacherAccountsResponse>("/api/v1/teacher-accounts", accessToken),
       ]);
       setTeachers(response.data.teachers);
+      setTotal(response.data.total ?? response.data.teachers.length);
       setAccounts(accountResponse.data.accounts);
       setError("");
     } catch (requestError) {
       const message = requestError instanceof Error ? requestError.message : "Could not load teacher records.";
       if (message.includes("token") || message.includes("authentication")) {
-        sessionStorage.removeItem("school_token");
-        sessionStorage.removeItem("school_user");
+        clearAuth();
         router.replace("/login");
         return;
       }
@@ -54,19 +61,29 @@ export default function AdminTeachersPage() {
   }, [router]);
 
   useEffect(() => {
-    const savedToken = sessionStorage.getItem("school_token");
+    const savedToken = storedToken();
     if (!savedToken) { router.replace("/login"); return; }
     token.current = savedToken;
     let active = true;
-    queueMicrotask(() => { if (active) void loadTeachers(savedToken); });
+    queueMicrotask(() => { if (active) void loadTeachers(savedToken, 1, ""); });
     return () => { active = false; };
   }, [loadTeachers, router]);
 
-  const filteredTeachers = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    if (!term) return teachers;
-    return teachers.filter((teacher) => [teacher.teacher_id, teacher.name, teacher.email, teacher.phone, teacher.subject].some((value) => value.toLowerCase().includes(term)));
-  }, [teachers, search]);
+  const firstSearchRun = useRef(true);
+  useEffect(() => {
+    if (firstSearchRun.current) { firstSearchRun.current = false; return; }
+    if (!token.current) return;
+    const timer = setTimeout(() => {
+      setPage(1);
+      void loadTeachers(token.current, 1, search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, loadTeachers]);
+
+  function goToPage(nextPage: number) {
+    setPage(nextPage);
+    void loadTeachers(token.current, nextPage, search);
+  }
 
   async function createTeacher(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -82,7 +99,7 @@ export default function AdminTeachersPage() {
       setForm(emptyForm);
       setShowForm(false);
       setSuccess("Teacher added successfully.");
-      await loadTeachers(token.current);
+      await loadTeachers(token.current, page, search);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not add teacher.");
     } finally {
@@ -104,15 +121,14 @@ export default function AdminTeachersPage() {
       setLinkingTeacher(null);
       setSelectedAccount("");
       setSuccess("Teacher login linked. The teacher should sign out and sign in again.");
-      await loadTeachers(token.current);
+      await loadTeachers(token.current, page, search);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not link teacher login.");
     } finally { setLinking(false); }
   }
 
   function signOut() {
-    sessionStorage.removeItem("school_token");
-    sessionStorage.removeItem("school_user");
+    clearAuth();
     router.replace("/login");
   }
 
@@ -152,8 +168,9 @@ export default function AdminTeachersPage() {
           </form>}
           {linkingTeacher && <div className="link-modal-overlay"><form className="panel link-modal" onSubmit={linkTeacherAccount}><span className="eyebrow">Teacher login</span><h2 className="panel-title">Link {linkingTeacher.name}</h2><p className="pending-help">Choose the account whose email matches {linkingTeacher.email}. Confirm the teacher’s identity first. Linking changes this account role to Teacher.</p><label className="field"><span>Registered account</span><select required value={selectedAccount} onChange={(event) => setSelectedAccount(event.target.value)}><option value="">Select a matching account</option>{accounts.filter((account) => account.email.toLowerCase() === linkingTeacher.email.toLowerCase()).map((account) => <option key={account.id} value={account.id}>{account.name} · {account.email}</option>)}</select></label>{!accounts.some((account) => account.email.toLowerCase() === linkingTeacher.email.toLowerCase()) && <div className="empty-state">No unlinked student account has this email. Ask the teacher to register first, then refresh this page.</div>}<div className="student-form-actions"><button className="secondary-button" type="button" onClick={() => { setLinkingTeacher(null); setSelectedAccount(""); }}>Cancel</button><button className="add-button" type="submit" disabled={linking || !selectedAccount}>{linking ? "Linking…" : "Link login"}</button></div></form></div>}
           <section className="panel student-list-panel">
-            <div className="student-list-heading"><div><h2 className="panel-title">All teachers</h2><span className="panel-note">{teachers.length} shown · first 100 records</span></div><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search teachers" aria-label="Search teachers" /></div>
-            {loading ? <div className="empty-state">Loading teachers…</div> : filteredTeachers.length === 0 ? <div className="empty-state">{search ? "No teachers match your search." : "No teachers yet. Add the first teacher to get started."}</div> : <div className="table-scroll"><table className="student-table"><thead><tr><th>Teacher</th><th>Teacher ID</th><th>Subject</th><th>Phone</th><th>Email</th><th>Login</th></tr></thead><tbody>{filteredTeachers.map((teacher) => <tr key={teacher.id}><td><div className="student-name-cell"><span className="student-avatar">{teacher.name.slice(0, 1).toUpperCase()}</span><span>{teacher.name}</span></div></td><td><span className="id-badge">{teacher.teacher_id}</span></td><td>{teacher.subject || "—"}</td><td>{teacher.phone || "—"}</td><td>{teacher.email}</td><td>{teacher.account_linked ? <span className="id-badge">Linked</span> : <button className="table-action" onClick={() => { setLinkingTeacher(teacher); setSelectedAccount(""); }}>Link login</button>}</td></tr>)}</tbody></table></div>}
+            <div className="student-list-heading"><div><h2 className="panel-title">All teachers</h2><span className="panel-note">{total} teachers</span></div><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search teachers" aria-label="Search teachers" /></div>
+            {loading ? <div className="empty-state">Loading teachers…</div> : teachers.length === 0 ? <div className="empty-state">{search ? "No teachers match your search." : "No teachers yet. Add the first teacher to get started."}</div> : <div className="table-scroll"><table className="student-table"><thead><tr><th>Teacher</th><th>Teacher ID</th><th>Subject</th><th>Phone</th><th>Email</th><th>Login</th></tr></thead><tbody>{teachers.map((teacher) => <tr key={teacher.id}><td><div className="student-name-cell"><span className="student-avatar">{teacher.name.slice(0, 1).toUpperCase()}</span><span>{teacher.name}</span></div></td><td><span className="id-badge">{teacher.teacher_id}</span></td><td>{teacher.subject || "—"}</td><td>{teacher.phone || "—"}</td><td>{teacher.email}</td><td>{teacher.account_linked ? <span className="id-badge">Linked</span> : <button className="table-action" onClick={() => { setLinkingTeacher(teacher); setSelectedAccount(""); }}>Link login</button>}</td></tr>)}</tbody></table></div>}
+            <PaginationControls page={page} limit={PAGE_SIZE} total={total} onPage={goToPage} />
           </section>
         </section>
       </main>

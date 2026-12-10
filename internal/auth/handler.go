@@ -1,10 +1,8 @@
 package auth
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -14,6 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
+	"school-management/internal/httpx"
+	"school-management/internal/middleware"
 )
 
 type Handler struct {
@@ -29,8 +29,9 @@ func NewHandler(database *pgxpool.Pool, jwtSecret string) *Handler {
 }
 
 func (h *Handler) RegisterRoutes(router chi.Router) {
-	router.Post("/api/v1/auth/register", h.Register)
-	router.Post("/api/v1/auth/login", h.Login)
+	authRateLimit := middleware.RateLimit(10, time.Minute)
+	router.With(authRateLimit).Post("/api/v1/auth/register", h.Register)
+	router.With(authRateLimit).Post("/api/v1/auth/login", h.Login)
 	router.Group(func(protected chi.Router) {
 		protected.Use(h.tokenizer.Authenticate)
 		protected.Get("/api/v1/me", h.Me)
@@ -73,8 +74,7 @@ type authResponse struct {
 
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	var input registerRequest
-	if err := decodeJSON(w, r, &input); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON request body")
+	if !httpx.DecodeJSON(w, r, &input) {
 		return
 	}
 
@@ -153,8 +153,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	var input loginRequest
-	if err := decodeJSON(w, r, &input); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON request body")
+	if !httpx.DecodeJSON(w, r, &input) {
 		return
 	}
 
@@ -232,19 +231,6 @@ func validateCredentials(name, email, password string) error {
 	return nil
 }
 
-func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(destination); err != nil {
-		return err
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return fmt.Errorf("request body must contain one JSON object")
-	}
-	return nil
-}
-
 func writeData(w http.ResponseWriter, status int, data any) {
 	writeJSON(w, status, map[string]any{"data": data})
 }
@@ -254,7 +240,5 @@ func writeError(w http.ResponseWriter, status int, message string) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	httpx.WriteJSON(w, status, body)
 }

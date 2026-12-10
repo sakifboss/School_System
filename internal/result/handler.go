@@ -1,16 +1,14 @@
 package result
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"school-management/internal/auth"
+	"school-management/internal/httpx"
 )
 
 type Handler struct {
@@ -39,16 +37,8 @@ func RegisterRoutes(router chi.Router, handler *Handler, authenticate func(http.
 }
 
 func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
 	var values input
-	if err := decoder.Decode(&values); err != nil {
-		writeError(w, badRequestError{message: "request body must be valid JSON"})
-		return
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(w, badRequestError{message: "request body must contain one JSON object"})
+	if !httpx.DecodeJSON(w, r, &values) {
 		return
 	}
 	if values.StudentID < 1 || values.ExamID < 1 || values.SubjectID < 1 {
@@ -68,7 +58,7 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 				JOIN exams e ON e.id = $2 AND e.class_id = s.class_id
 				JOIN classes c ON c.id = e.class_id
 				JOIN teachers t ON t.id = c.teacher_id
-				WHERE s.id = $1 AND t.user_id = $3
+				WHERE s.id = $1 AND t.user_id = $3 AND s.deleted_at IS NULL AND t.deleted_at IS NULL
 			)
 		`, values.StudentID, values.ExamID, claims.UserID).Scan(&assigned)
 		if err != nil {
@@ -101,7 +91,7 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 	if claims.Role == "STUDENT" {
 		var isOwnProfile bool
 		err := handler.database.QueryRow(r.Context(), `
-			SELECT EXISTS (SELECT 1 FROM students WHERE id = $1 AND user_id = $2)
+			SELECT EXISTS (SELECT 1 FROM students WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL)
 		`, studentID, claims.UserID).Scan(&isOwnProfile)
 		if err != nil {
 			writeError(w, err)
@@ -118,7 +108,7 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 				SELECT 1 FROM students s
 				JOIN classes c ON c.id = s.class_id
 				JOIN teachers t ON t.id = c.teacher_id
-				WHERE s.id = $1 AND t.user_id = $2
+				WHERE s.id = $1 AND t.user_id = $2 AND s.deleted_at IS NULL AND t.deleted_at IS NULL
 			)
 		`, studentID, claims.UserID).Scan(&isAssignedStudent)
 		if err != nil {
@@ -138,12 +128,13 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	results, err := handler.repository.ListForStudent(r.Context(), studentID, limit, (page-1)*limit)
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
+	results, total, err := handler.repository.ListForStudent(r.Context(), studentID, search, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"results": results, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"results": results, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) ListForExam(w http.ResponseWriter, r *http.Request) {
@@ -163,7 +154,7 @@ func (handler *Handler) ListForExam(w http.ResponseWriter, r *http.Request) {
 				SELECT 1 FROM exams e
 				JOIN classes c ON c.id = e.class_id
 				JOIN teachers t ON t.id = c.teacher_id
-				WHERE e.id = $1 AND t.user_id = $2
+				WHERE e.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL
 			)
 		`, examID, claims.UserID).Scan(&isAssignedExam)
 		if err != nil {
@@ -179,12 +170,13 @@ func (handler *Handler) ListForExam(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	results, err := handler.repository.ListForExam(r.Context(), examID, limit, (page-1)*limit)
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
+	results, total, err := handler.repository.ListForExam(r.Context(), examID, search, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"results": results, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"results": results, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) UpdateMarks(w http.ResponseWriter, r *http.Request) {
@@ -197,10 +189,11 @@ func (handler *Handler) UpdateMarks(w http.ResponseWriter, r *http.Request) {
 		err := handler.database.QueryRow(r.Context(), `
 			SELECT EXISTS (
 				SELECT 1 FROM results r
+				JOIN students s ON s.id = r.student_id
 				JOIN exams e ON e.id = r.exam_id
 			JOIN classes c ON c.id = e.class_id
 			JOIN teachers t ON t.id = c.teacher_id
-			WHERE r.id = $1 AND t.user_id = $2
+			WHERE r.id = $1 AND t.user_id = $2 AND s.deleted_at IS NULL AND t.deleted_at IS NULL
 			)
 		`, id, claims.UserID).Scan(&isAssignedResult)
 		if err != nil {
@@ -212,16 +205,8 @@ func (handler *Handler) UpdateMarks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
 	var values updateRequest
-	if err := decoder.Decode(&values); err != nil {
-		writeError(w, badRequestError{message: "request body must be valid JSON"})
-		return
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(w, badRequestError{message: "request body must contain one JSON object"})
+	if !httpx.DecodeJSON(w, r, &values) {
 		return
 	}
 	grade, err := CalculateGrade(values.Marks)
@@ -238,38 +223,18 @@ func (handler *Handler) UpdateMarks(w http.ResponseWriter, r *http.Request) {
 }
 
 func pagination(w http.ResponseWriter, r *http.Request) (int, int, bool) {
-	page, err := parsePositiveInt(r.URL.Query().Get("page"), 1)
+	page, limit, err := httpx.Pagination(r)
 	if err != nil {
-		writeError(w, err)
-		return 0, 0, false
-	}
-	limit, err := parsePositiveInt(r.URL.Query().Get("limit"), 20)
-	if err != nil || limit > 100 {
-		writeError(w, badRequestError{message: "limit must be between 1 and 100"})
-		return 0, 0, false
-	}
-	if page > int(^uint(0)>>1)/limit {
-		writeError(w, badRequestError{message: "page is too large"})
+		writeError(w, badRequestError{message: err.Error()})
 		return 0, 0, false
 	}
 	return page, limit, true
 }
 
-func parsePositiveInt(value string, defaultValue int) (int, error) {
-	if value == "" {
-		return defaultValue, nil
-	}
-	parsed, err := strconv.Atoi(value)
-	if err != nil || parsed < 1 {
-		return 0, badRequestError{message: "page and limit must be positive integers"}
-	}
-	return parsed, nil
-}
-
 func pathID(w http.ResponseWriter, r *http.Request, parameter, label string) (int64, bool) {
-	id, err := strconv.ParseInt(chi.URLParam(r, parameter), 10, 64)
-	if err != nil || id < 1 {
-		writeError(w, badRequestError{message: label + " must be a positive integer"})
+	id, err := httpx.PathID(r, parameter, label)
+	if err != nil {
+		writeError(w, badRequestError{message: err.Error()})
 		return 0, false
 	}
 	return id, true
@@ -295,15 +260,11 @@ func writeError(w http.ResponseWriter, err error) {
 			status, message = http.StatusBadRequest, requestError.Error()
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": message}})
+	httpx.WriteError(w, status, message)
 }
 
 func writeData(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	httpx.WriteData(w, status, data)
 }
 
 var (

@@ -4,7 +4,7 @@ A small, beginner-friendly school management system built as a monolithic REST A
 
 ## Current status
 
-The backend and core Admin, Teacher, and Student frontend workflows are implemented, including authentication, school records, attendance, exams, results, fees, notices, and dashboards. Go build, frontend lint, and production build pass. The next step is manual workflow testing with your school accounts and data.
+The backend and core Admin, Teacher, and Student frontend workflows are implemented, including authentication, school records, attendance (PRESENT/ABSENT/LATE/LEAVE), exams, results, fees with due dates and overdue filtering, notices, and dashboards. List endpoints return a `total` count and support `?search=`; deleting a student or teacher archives the record instead of destroying its attendance, results, and fees. CI (GitHub Actions) runs Go vet/tests and web lint/typecheck/build, and the whole stack can run with Docker Compose. The next step is manual workflow testing with your school accounts and data.
 
 ## Tech stack
 
@@ -26,6 +26,18 @@ npm run dev
 ```
 
 Keep the Go API running on port `8080`, then open `http://localhost:3000`. The Next.js development server proxies `/api/v1` requests to the backend. Sign in with the Admin account created earlier.
+
+## Run everything with Docker
+
+With Docker Desktop running, set a JWT secret and start all three services (PostgreSQL, API, web):
+
+```sh
+# PowerShell: $env:JWT_SECRET = "a-random-secret-at-least-32-characters-long"
+# bash:       export JWT_SECRET="a-random-secret-at-least-32-characters-long"
+docker compose up --build
+```
+
+Then open `http://localhost:3000` (web), `http://localhost:8080/health` (API health), and stop with `docker compose down`. The first account you register becomes `ADMIN`. See [Demo seed data](#demo-seed-data) for sample logins.
 
 ## Run the API
 
@@ -50,11 +62,21 @@ To stop PostgreSQL, run `docker compose down`. Database data stays in the `postg
 
 ## Check server health
 
-Send a `GET` request to `http://localhost:8080/health`. A healthy server returns HTTP 200:
+Send a `GET` request to `http://localhost:8080/health`. The endpoint pings the database: a healthy server returns HTTP 200, and an unreachable database returns HTTP 503:
 
 ```json
 {"data":{"status":"ok"}}
 ```
+
+## Demo seed data
+
+After the API has run its migrations once against a fresh database, load sample data (one admin, teacher, and student login, classes, subjects, an exam/result, attendance, fees — including an overdue one — and a notice):
+
+```sh
+psql "$DATABASE_URL" -f scripts/seed.sql
+```
+
+Demo logins (development only, change immediately): `admin@school.local` / `Admin@12345`, `teacher@school.local` / `Teacher@12345`, `student@school.local` / `Student@12345`. The script is safe to re-run.
 
 ## Database migrations
 
@@ -118,14 +140,10 @@ Registration, login, and profile routes:
 | GET | `/api/v1/dashboard/teacher` | linked TEACHER |
 | GET | `/api/v1/teacher/classes` | TEACHER |
 | GET | `/api/v1/teacher/classes/{classId}/students` | TEACHER assigned to that class |
-| POST | `/api/v1/exams` | ADMIN, or TEACHER assigned to `class_id` |
-| GET | `/api/v1/exams` | ADMIN/STUDENT, or only assigned-class exams for TEACHER |
-| GET | `/api/v1/subjects` | ADMIN, TEACHER, STUDENT |
-| POST | `/api/v1/results` | ADMIN, or TEACHER assigned to the exam's class |
-| GET | `/api/v1/results/exam/{examId}` | ADMIN, or TEACHER assigned to the exam's class |
-| PUT | `/api/v1/results/{id}` | ADMIN, or TEACHER assigned to the result's class |
 
-The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours.
+The first registered account becomes `ADMIN`. Later public registrations become `STUDENT`; the request cannot choose a role. Passwords must be 8–72 bytes. Access tokens use HS256 and expire after 24 hours. Register and login are rate-limited to 10 requests per minute per IP, and browser origins allowed by CORS are configured with `CORS_ALLOWED_ORIGINS` (comma-separated, default `http://localhost:3000`). The school timezone for "today" (fee payment dates, overdue checks, teacher dashboard) is configured with `SCHOOL_TIMEZONE` (default `Asia/Dhaka`).
+
+List endpoints accept `page` and `limit` (default 1/20, maximum limit 100) and return `data.total` alongside the page of records. Most lists also accept `?search=<term>` matching names, IDs, emails, subjects, or descriptions (for example `GET /api/v1/students?search=samira`).
 
 Students can create an account from `/register` after the school Admin account exists. The Admin must create the student's school record, then link the registered login from the Students page. The login email must match the school record email, and the Admin should confirm the student's identity before linking. Until linked, the student dashboard shows a pending message. A linked student can view only their own dashboard, attendance, and results.
 
@@ -162,7 +180,7 @@ Student routes require the bearer token. To create a student, use `POST /api/v1/
 }
 ```
 
-`date_of_birth` and `class_id` are optional. Listing students defaults to 20 records; use `page` and `limit` to paginate, with a maximum limit of 100. `PUT` accepts the same fields as `POST` and replaces the student values.
+`date_of_birth` and `class_id` are optional. `PUT` accepts the same fields as `POST` and replaces the student values. `DELETE /api/v1/students/{id}` archives the student (`deleted_at` is set): the record disappears from lists, dashboards, and teacher assignments, but attendance, results, and fees are preserved. The same applies to `DELETE /api/v1/teachers/{id}`. Archived rows can be restored by setting `deleted_at` back to `NULL` in the database.
 
 To create a teacher, use `POST /api/v1/teachers` with an ADMIN bearer token and:
 
@@ -207,7 +225,7 @@ To mark attendance, use `POST /api/v1/attendance` with an ADMIN or TEACHER beare
 }
 ```
 
-Status must be `PRESENT` or `ABSENT`. A student can only view attendance for their own linked student profile. Class attendance queries require a date and list the records for that class on that date. Duplicate attendance for a student on the same date returns HTTP 409.
+Status must be `PRESENT`, `ABSENT`, `LATE`, or `LEAVE`. A student can only view attendance for their own linked student profile. Class attendance queries require a date and list the records for that class on that date. Both attendance lists accept an optional `?status=` filter. Duplicate attendance for a student on the same date returns HTTP 409. On the student dashboard, `LATE` counts as attended and `LEAVE` is excluded from the attendance percentage denominator.
 
 To create an exam, use `POST /api/v1/exams` with an ADMIN or TEACHER bearer token:
 
@@ -244,7 +262,20 @@ To create a fee, use `POST /api/v1/fees` with an ADMIN bearer token:
 }
 ```
 
-Fees default to `UNPAID`. Filter fees with `student_id` and/or `status` query parameters. Update payment status with `PUT /api/v1/fees/{id}` and `{"status":"PAID"}`; when no `payment_date` is supplied, the API sets it to today's date. Setting status to `UNPAID` clears the payment date.
+Fees default to `UNPAID`. An optional `due_date` (`YYYY-MM-DD`) and `payment_method` (`CASH`, `BKASH`, `BANK`, `CARD`, or `OTHER`; case-insensitive, recorded when paid) can be sent on create:
+
+```json
+{
+  "student_id": 1,
+  "amount": 1500,
+  "description": "October tuition fee",
+  "due_date": "2026-10-10",
+  "payment_method": "BKASH",
+  "status": "PAID"
+}
+```
+
+Filter fees with `student_id`, `status`, `search` (description), and/or `overdue=true` (UNPAID with a due date before today in `SCHOOL_TIMEZONE`). Update payment status with `PUT /api/v1/fees/{id}` and `{"status":"PAID","payment_method":"CASH"}`; when no `payment_date` is supplied, the API sets it to today's date. Setting status to `UNPAID` clears the payment date and payment method.
 
 To publish a notice, send `POST /api/v1/notices` with an ADMIN bearer token:
 

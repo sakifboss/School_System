@@ -1,17 +1,15 @@
 package attendance
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"school-management/internal/auth"
+	"school-management/internal/httpx"
 )
 
 type Handler struct {
@@ -36,16 +34,8 @@ func RegisterRoutes(router chi.Router, handler *Handler, authenticate func(http.
 }
 
 func (handler *Handler) Mark(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
 	var request markRequest
-	if err := decoder.Decode(&request); err != nil {
-		writeError(w, badRequestError{message: "request body must be valid JSON"})
-		return
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(w, badRequestError{message: "request body must contain one JSON object"})
+	if !httpx.DecodeJSON(w, r, &request) {
 		return
 	}
 	if request.StudentID < 1 {
@@ -58,8 +48,8 @@ func (handler *Handler) Mark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request.Status = strings.ToUpper(strings.TrimSpace(request.Status))
-	if request.Status != "PRESENT" && request.Status != "ABSENT" {
-		writeError(w, badRequestError{message: "status must be PRESENT or ABSENT"})
+	if request.Status != "PRESENT" && request.Status != "ABSENT" && request.Status != "LATE" && request.Status != "LEAVE" {
+		writeError(w, badRequestError{message: "status must be PRESENT, ABSENT, LATE or LEAVE"})
 		return
 	}
 	if claims, ok := auth.ClaimsFromContext(r.Context()); ok && claims.Role == "TEACHER" {
@@ -69,7 +59,7 @@ func (handler *Handler) Mark(w http.ResponseWriter, r *http.Request) {
 				SELECT 1 FROM students s
 				JOIN classes c ON c.id = s.class_id
 				JOIN teachers t ON t.id = c.teacher_id
-				WHERE s.id = $1 AND t.user_id = $2
+				WHERE s.id = $1 AND t.user_id = $2 AND s.deleted_at IS NULL AND t.deleted_at IS NULL
 			)
 		`, request.StudentID, claims.UserID).Scan(&assigned)
 		if err != nil {
@@ -103,7 +93,7 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 	if claims.Role == "STUDENT" {
 		var isOwnProfile bool
 		err := handler.database.QueryRow(r.Context(), `
-			SELECT EXISTS (SELECT 1 FROM students WHERE id = $1 AND user_id = $2)
+			SELECT EXISTS (SELECT 1 FROM students WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL)
 		`, studentID, claims.UserID).Scan(&isOwnProfile)
 		if err != nil {
 			writeError(w, err)
@@ -120,7 +110,7 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 				SELECT 1 FROM students s
 				JOIN classes c ON c.id = s.class_id
 				JOIN teachers t ON t.id = c.teacher_id
-				WHERE s.id = $1 AND t.user_id = $2
+				WHERE s.id = $1 AND t.user_id = $2 AND s.deleted_at IS NULL AND t.deleted_at IS NULL
 			)
 		`, studentID, claims.UserID).Scan(&isAssignedStudent)
 		if err != nil {
@@ -140,12 +130,16 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	records, err := handler.repository.ListForStudent(r.Context(), studentID, limit, (page-1)*limit)
+	status := statusFilter(w, r)
+	if status == "\x00invalid" {
+		return
+	}
+	records, total, err := handler.repository.ListForStudent(r.Context(), studentID, status, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"attendance": records, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"attendance": records, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) ListForClass(w http.ResponseWriter, r *http.Request) {
@@ -164,7 +158,7 @@ func (handler *Handler) ListForClass(w http.ResponseWriter, r *http.Request) {
 			SELECT EXISTS (
 				SELECT 1 FROM classes c
 				JOIN teachers t ON t.id = c.teacher_id
-				WHERE c.id = $1 AND t.user_id = $2
+				WHERE c.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL
 			)
 		`, classID, claims.UserID).Scan(&isAssignedClass)
 		if err != nil {
@@ -186,12 +180,29 @@ func (handler *Handler) ListForClass(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	records, err := handler.repository.ListForClass(r.Context(), classID, date, limit, (page-1)*limit)
+	status := statusFilter(w, r)
+	if status == "\x00invalid" {
+		return
+	}
+	records, total, err := handler.repository.ListForClass(r.Context(), classID, date, status, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"class_id": classID, "date": dateText, "attendance": records, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"class_id": classID, "date": dateText, "attendance": records, "page": page, "limit": limit, "total": total})
+}
+
+// statusFilter reads the optional ?status= filter. It returns "\x00invalid"
+// (after writing a 400) for values outside the valid attendance statuses.
+func statusFilter(w http.ResponseWriter, r *http.Request) string {
+	status := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status")))
+	switch status {
+	case "", "PRESENT", "ABSENT", "LATE", "LEAVE":
+		return status
+	default:
+		writeError(w, badRequestError{message: "status must be PRESENT, ABSENT, LATE or LEAVE"})
+		return "\x00invalid"
+	}
 }
 
 func parseDate(value string) (time.Time, error) {
@@ -209,41 +220,21 @@ func parseDate(value string) (time.Time, error) {
 }
 
 func pathID(w http.ResponseWriter, r *http.Request, parameter, label string) (int64, bool) {
-	id, err := strconv.ParseInt(chi.URLParam(r, parameter), 10, 64)
-	if err != nil || id < 1 {
-		writeError(w, badRequestError{message: label + " must be a positive integer"})
+	id, err := httpx.PathID(r, parameter, label)
+	if err != nil {
+		writeError(w, badRequestError{message: err.Error()})
 		return 0, false
 	}
 	return id, true
 }
 
 func pagination(w http.ResponseWriter, r *http.Request) (int, int, bool) {
-	page, err := parsePositiveInt(r.URL.Query().Get("page"), 1)
+	page, limit, err := httpx.Pagination(r)
 	if err != nil {
-		writeError(w, err)
-		return 0, 0, false
-	}
-	limit, err := parsePositiveInt(r.URL.Query().Get("limit"), 20)
-	if err != nil || limit > 100 {
-		writeError(w, badRequestError{message: "limit must be between 1 and 100"})
-		return 0, 0, false
-	}
-	if page > int(^uint(0)>>1)/limit {
-		writeError(w, badRequestError{message: "page is too large"})
+		writeError(w, badRequestError{message: err.Error()})
 		return 0, 0, false
 	}
 	return page, limit, true
-}
-
-func parsePositiveInt(value string, defaultValue int) (int, error) {
-	if value == "" {
-		return defaultValue, nil
-	}
-	parsed, err := strconv.Atoi(value)
-	if err != nil || parsed < 1 {
-		return 0, badRequestError{message: "page and limit must be positive integers"}
-	}
-	return parsed, nil
 }
 
 func writeError(w http.ResponseWriter, err error) {
@@ -264,15 +255,11 @@ func writeError(w http.ResponseWriter, err error) {
 			status, message = http.StatusBadRequest, requestError.Error()
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": message}})
+	httpx.WriteError(w, status, message)
 }
 
 func writeData(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	httpx.WriteData(w, status, data)
 }
 
 var (

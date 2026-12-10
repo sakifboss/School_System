@@ -40,7 +40,18 @@ func (repository *Repository) Create(ctx context.Context, values input, grade st
 	return result, nil
 }
 
-func (repository *Repository) ListForStudent(ctx context.Context, studentID int64, limit, offset int) ([]Result, error) {
+func (repository *Repository) ListForStudent(ctx context.Context, studentID int64, search string, limit, offset int) ([]Result, int64, error) {
+	var total int64
+	if err := repository.database.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM results r
+		JOIN exams e ON e.id = r.exam_id
+		JOIN subjects sub ON sub.id = r.subject_id
+		WHERE r.student_id = $1
+			AND ($2::TEXT = '' OR e.name ILIKE $2 ESCAPE '\' OR sub.name ILIKE $2 ESCAPE '\')
+	`, studentID, search).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := repository.database.Query(ctx, `
 		SELECT r.id, r.student_id, s.name, r.exam_id, e.name, r.subject_id, sub.name,
 			r.marks, r.grade, r.created_at
@@ -49,11 +60,12 @@ func (repository *Repository) ListForStudent(ctx context.Context, studentID int6
 		JOIN exams e ON e.id = r.exam_id
 		JOIN subjects sub ON sub.id = r.subject_id
 		WHERE r.student_id = $1
+			AND ($2::TEXT = '' OR e.name ILIKE $2 ESCAPE '\' OR sub.name ILIKE $2 ESCAPE '\')
 		ORDER BY e.exam_date DESC, sub.name, r.id
-		LIMIT $2 OFFSET $3
-	`, studentID, limit, offset)
+		LIMIT $3 OFFSET $4
+	`, studentID, search, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -64,14 +76,28 @@ func (repository *Repository) ListForStudent(ctx context.Context, studentID int6
 			&result.ID, &result.StudentID, &result.StudentName, &result.ExamID, &result.ExamName,
 			&result.SubjectID, &result.SubjectName, &result.Marks, &result.Grade, &result.CreatedAt,
 		); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		results = append(results, result)
 	}
-	return results, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return results, total, nil
 }
 
-func (repository *Repository) ListForExam(ctx context.Context, examID int64, limit, offset int) ([]Result, error) {
+func (repository *Repository) ListForExam(ctx context.Context, examID int64, search string, limit, offset int) ([]Result, int64, error) {
+	var total int64
+	if err := repository.database.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM results r
+		JOIN students s ON s.id = r.student_id
+		JOIN subjects sub ON sub.id = r.subject_id
+		WHERE r.exam_id = $1
+			AND ($2::TEXT = '' OR s.name ILIKE $2 ESCAPE '\' OR s.student_id ILIKE $2 ESCAPE '\' OR sub.name ILIKE $2 ESCAPE '\')
+	`, examID, search).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := repository.database.Query(ctx, `
 		SELECT r.id, r.student_id, s.name, r.exam_id, e.name, r.subject_id, sub.name,
 			r.marks, r.grade, r.created_at
@@ -80,11 +106,12 @@ func (repository *Repository) ListForExam(ctx context.Context, examID int64, lim
 		JOIN exams e ON e.id = r.exam_id
 		JOIN subjects sub ON sub.id = r.subject_id
 		WHERE r.exam_id = $1
+			AND ($2::TEXT = '' OR s.name ILIKE $2 ESCAPE '\' OR s.student_id ILIKE $2 ESCAPE '\' OR sub.name ILIKE $2 ESCAPE '\')
 		ORDER BY s.name, sub.name, r.id
-		LIMIT $2 OFFSET $3
-	`, examID, limit, offset)
+		LIMIT $3 OFFSET $4
+	`, examID, search, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -95,11 +122,14 @@ func (repository *Repository) ListForExam(ctx context.Context, examID int64, lim
 			&result.ID, &result.StudentID, &result.StudentName, &result.ExamID, &result.ExamName,
 			&result.SubjectID, &result.SubjectName, &result.Marks, &result.Grade, &result.CreatedAt,
 		); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		results = append(results, result)
 	}
-	return results, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return results, total, nil
 }
 
 func (repository *Repository) UpdateMarks(ctx context.Context, id int64, marks float64, grade string) (Result, error) {

@@ -5,6 +5,7 @@
 /web/node_modules/
 /web/.next/
 /web/out/
+/web/tsconfig.tsbuildinfo
 /web/.env.local
 /web/.npm-cache/
 

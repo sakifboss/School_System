@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { storedToken, storedUserRaw, clearAuth } from "@/lib/auth";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TeacherShell } from "@/components/teacher-shell";
@@ -11,7 +12,7 @@ type TeacherDashboard = {
   total_students: number;
   total_classes: number;
   assigned_classes: { id: number; name: string; section: string; student_count: number }[];
-  today_attendance: { total_count: number; present_count: number; absent_count: number };
+  today_attendance: { total_count: number; present_count: number; absent_count: number; late_count: number; leave_count: number };
   recent_exams: { id: number; name: string; class_name: string; section: string; exam_date: string }[];
 };
 type StoredUser = { name: string; role: string };
@@ -24,8 +25,8 @@ export default function TeacherDashboardPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const savedToken = sessionStorage.getItem("school_token");
-    const savedUser = sessionStorage.getItem("school_user");
+    const savedToken = storedToken();
+    const savedUser = storedUserRaw();
     if (!savedToken || !savedUser) { router.replace("/login"); return; }
     try {
       const user = JSON.parse(savedUser) as StoredUser;
@@ -44,8 +45,7 @@ export default function TeacherDashboardPage() {
       } catch (requestError) {
         const message = requestError instanceof Error ? requestError.message : "Could not load your teacher dashboard.";
         if (message.includes("token") || message.includes("authentication")) {
-          sessionStorage.removeItem("school_token");
-          sessionStorage.removeItem("school_user");
+          clearAuth();
           router.replace("/login");
         } else if (active) setError(message);
       } finally { if (active) setLoading(false); }
@@ -55,8 +55,7 @@ export default function TeacherDashboardPage() {
   }, [router, token]);
 
   function signOut() {
-    sessionStorage.removeItem("school_token");
-    sessionStorage.removeItem("school_user");
+    clearAuth();
     router.replace("/login");
   }
 
@@ -74,7 +73,7 @@ export default function TeacherDashboardPage() {
           <article className="stat-card"><div className="stat-label">Subject</div><div className="student-stat-text">{teacher.profile.subject || "Not specified"}</div><div className="stat-foot">Teaching subject</div></article>
           <article className="stat-card"><div className="stat-label">My students</div><div className="stat-value">{teacher.total_students}</div><div className="stat-foot">In your assigned classes</div></article>
           <article className="stat-card"><div className="stat-label">My classes</div><div className="stat-value">{teacher.total_classes}</div><div className="stat-foot">Assigned by the Admin</div></article>
-          <article className="stat-card"><div className="stat-label">Today&apos;s attendance</div><div className="stat-value">{teacher.today_attendance.total_count}</div><div className="stat-foot">{teacher.today_attendance.present_count} present · {teacher.today_attendance.absent_count} absent</div></article>
+          <article className="stat-card"><div className="stat-label">Today&apos;s attendance</div><div className="stat-value">{teacher.today_attendance.total_count}</div><div className="stat-foot">{teacher.today_attendance.present_count} present · {teacher.today_attendance.late_count} late · {teacher.today_attendance.absent_count} absent · {teacher.today_attendance.leave_count} leave</div></article>
         </div>
         <div className="dashboard-lower teacher-dashboard-lower">
           <section className="panel">

@@ -30,17 +30,24 @@ func (repository *Repository) Mark(ctx context.Context, values markRequest, date
 	return record, nil
 }
 
-func (repository *Repository) ListForStudent(ctx context.Context, studentID int64, limit, offset int) ([]Attendance, error) {
+func (repository *Repository) ListForStudent(ctx context.Context, studentID int64, status string, limit, offset int) ([]Attendance, int64, error) {
+	var total int64
+	if err := repository.database.QueryRow(ctx, `
+		SELECT COUNT(*) FROM attendance
+		WHERE student_id = $1 AND ($2::TEXT = '' OR status = $2)
+	`, studentID, status).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := repository.database.Query(ctx, `
 		SELECT a.id, a.student_id, s.name, a.attendance_date::TEXT, a.status, a.created_at
 		FROM attendance a
 		JOIN students s ON s.id = a.student_id
-		WHERE a.student_id = $1
+		WHERE a.student_id = $1 AND ($2::TEXT = '' OR a.status = $2)
 		ORDER BY a.attendance_date DESC, a.id DESC
-		LIMIT $2 OFFSET $3
-	`, studentID, limit, offset)
+		LIMIT $3 OFFSET $4
+	`, studentID, status, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -48,24 +55,36 @@ func (repository *Repository) ListForStudent(ctx context.Context, studentID int6
 	for rows.Next() {
 		var record Attendance
 		if err := rows.Scan(&record.ID, &record.StudentID, &record.StudentName, &record.AttendanceAt, &record.Status, &record.CreatedAt); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		records = append(records, record)
 	}
-	return records, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return records, total, nil
 }
 
-func (repository *Repository) ListForClass(ctx context.Context, classID int64, date time.Time, limit, offset int) ([]Attendance, error) {
+func (repository *Repository) ListForClass(ctx context.Context, classID int64, date time.Time, status string, limit, offset int) ([]Attendance, int64, error) {
+	var total int64
+	if err := repository.database.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM attendance a
+		JOIN students s ON s.id = a.student_id
+		WHERE s.class_id = $1 AND a.attendance_date = $2 AND ($3::TEXT = '' OR a.status = $3)
+	`, classID, date, status).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := repository.database.Query(ctx, `
 		SELECT a.id, a.student_id, s.name, a.attendance_date::TEXT, a.status, a.created_at
 		FROM attendance a
 		JOIN students s ON s.id = a.student_id
-		WHERE s.class_id = $1 AND a.attendance_date = $2
+		WHERE s.class_id = $1 AND a.attendance_date = $2 AND ($3::TEXT = '' OR a.status = $3)
 		ORDER BY s.name, a.id
-		LIMIT $3 OFFSET $4
-	`, classID, date, limit, offset)
+		LIMIT $4 OFFSET $5
+	`, classID, date, status, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -73,11 +92,14 @@ func (repository *Repository) ListForClass(ctx context.Context, classID int64, d
 	for rows.Next() {
 		var record Attendance
 		if err := rows.Scan(&record.ID, &record.StudentID, &record.StudentName, &record.AttendanceAt, &record.Status, &record.CreatedAt); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		records = append(records, record)
 	}
-	return records, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return records, total, nil
 }
 
 func mapDatabaseError(err error) error {

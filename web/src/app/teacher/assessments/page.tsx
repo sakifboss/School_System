@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { storedToken, storedUserRaw, clearAuth } from "@/lib/auth";
 import { useRouter } from "next/navigation";
 import { TeacherShell } from "@/components/teacher-shell";
 import { apiRequest } from "@/lib/api";
@@ -34,8 +35,8 @@ export default function TeacherAssessmentsPage() {
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    const savedToken = sessionStorage.getItem("school_token");
-    const savedUser = sessionStorage.getItem("school_user");
+    const savedToken = storedToken();
+    const savedUser = storedUserRaw();
     if (!savedToken || !savedUser) { router.replace("/login"); return; }
     try {
       const user = JSON.parse(savedUser) as StoredUser;
@@ -65,7 +66,7 @@ export default function TeacherAssessmentsPage() {
       } catch (requestError) {
         const message = requestError instanceof Error ? requestError.message : "Could not load assessment data.";
         if (message.includes("token") || message.includes("authentication")) {
-          sessionStorage.removeItem("school_token"); sessionStorage.removeItem("school_user"); router.replace("/login");
+          clearAuth(); router.replace("/login");
         } else if (active) setError(message);
       } finally { if (active) setLoading(false); }
     }
@@ -139,7 +140,7 @@ export default function TeacherAssessmentsPage() {
     finally { setSavingStudent(null); }
   }
 
-  function signOut() { sessionStorage.removeItem("school_token"); sessionStorage.removeItem("school_user"); router.replace("/login"); }
+  function signOut() { clearAuth(); router.replace("/login"); }
 
   const classExams = exams.filter((exam) => String(exam.class_id) === selectedClass);
   const exam = exams.find((item) => String(item.id) === selectedExam);

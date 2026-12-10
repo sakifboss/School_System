@@ -1,10 +1,7 @@
 package fee
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
-	"log"
 	"math"
 	"net/http"
 	"strconv"
@@ -14,15 +11,24 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"school-management/internal/auth"
+	"school-management/internal/httpx"
 )
 
-type Handler struct{ repository *Repository }
+type Handler struct {
+	repository *Repository
+	timezone   string
+}
 
 type badRequestError struct{ message string }
 
 func (err badRequestError) Error() string { return err.message }
 
-func NewHandler(repository *Repository) *Handler { return &Handler{repository: repository} }
+func NewHandler(repository *Repository, timezone string) *Handler {
+	if timezone == "" {
+		timezone = "Asia/Dhaka"
+	}
+	return &Handler{repository: repository, timezone: timezone}
+}
 
 func RegisterRoutes(router chi.Router, handler *Handler, authenticate func(http.Handler) http.Handler, requireRoles func(...string) func(http.Handler) http.Handler) {
 	adminOnly := requireRoles("ADMIN")
@@ -44,12 +50,13 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	fees, err := handler.repository.ListForStudentUser(r.Context(), claims.UserID, limit, (page-1)*limit)
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
+	fees, total, err := handler.repository.ListForStudentUser(r.Context(), claims.UserID, search, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"fees": fees, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"fees": fees, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -85,7 +92,7 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: "description must be at most 2000 characters"})
 		return
 	}
-	paymentDate, err := parsePaymentDate(values.PaymentDate)
+	paymentDate, err := parsePaymentDate(values.PaymentDate, handler.timezone)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -94,9 +101,22 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: "UNPAID fees cannot have a payment_date"})
 		return
 	}
-	paymentDate = useSchoolTodayIfNeeded(values.Status, paymentDate)
+	paymentDate = useSchoolTodayIfNeeded(values.Status, paymentDate, handler.timezone)
+	values.PaymentMethod = strings.ToUpper(strings.TrimSpace(values.PaymentMethod))
+	if !validPaymentMethod(values.PaymentMethod) {
+		writeError(w, badRequestError{message: "payment_method must be CASH, BKASH, BANK, CARD or OTHER"})
+		return
+	}
+	if values.Status == "UNPAID" {
+		values.PaymentMethod = ""
+	}
+	dueDate, err := parseDueDate(values.DueDate)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
 
-	fee, err := handler.repository.Create(r.Context(), values, paymentDate)
+	fee, err := handler.repository.Create(r.Context(), values, paymentDate, dueDate)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -123,12 +143,24 @@ func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: "status must be PAID or UNPAID"})
 		return
 	}
-	fees, err := handler.repository.List(r.Context(), studentID, status, limit, (page-1)*limit)
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
+	overdueOnly := false
+	if value := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("overdue"))); value != "" {
+		switch value {
+		case "true", "1":
+			overdueOnly = true
+		case "false", "0":
+		default:
+			writeError(w, badRequestError{message: "overdue must be true or false"})
+			return
+		}
+	}
+	fees, total, err := handler.repository.List(r.Context(), studentID, status, search, overdueOnly, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"fees": fees, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"fees": fees, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +190,7 @@ func (handler *Handler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: "status must be PAID or UNPAID"})
 		return
 	}
-	paymentDate, err := parsePaymentDate(values.PaymentDate)
+	paymentDate, err := parsePaymentDate(values.PaymentDate, handler.timezone)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -167,8 +199,13 @@ func (handler *Handler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: "UNPAID fees cannot have a payment_date"})
 		return
 	}
-	paymentDate = useSchoolTodayIfNeeded(values.Status, paymentDate)
-	fee, err := handler.repository.UpdateStatus(r.Context(), id, values.Status, paymentDate)
+	paymentDate = useSchoolTodayIfNeeded(values.Status, paymentDate, handler.timezone)
+	values.PaymentMethod = strings.ToUpper(strings.TrimSpace(values.PaymentMethod))
+	if !validPaymentMethod(values.PaymentMethod) {
+		writeError(w, badRequestError{message: "payment_method must be CASH, BKASH, BANK, CARD or OTHER"})
+		return
+	}
+	fee, err := handler.repository.UpdateStatus(r.Context(), id, values.Status, paymentDate, values.PaymentMethod)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -177,21 +214,10 @@ func (handler *Handler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(destination); err != nil {
-		writeError(w, badRequestError{message: "request body must be valid JSON"})
-		return false
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(w, badRequestError{message: "request body must contain one JSON object"})
-		return false
-	}
-	return true
+	return httpx.DecodeJSON(w, r, destination)
 }
 
-func parsePaymentDate(value string) (*time.Time, error) {
+func parsePaymentDate(value string, timezone string) (*time.Time, error) {
 	if value == "" {
 		return nil, nil
 	}
@@ -199,27 +225,26 @@ func parsePaymentDate(value string) (*time.Time, error) {
 	if err != nil || date.Format(time.DateOnly) != value {
 		return nil, badRequestError{message: "payment_date must use YYYY-MM-DD format"}
 	}
-	if value > schoolToday() {
+	if value > schoolToday(timezone) {
 		return nil, badRequestError{message: "payment_date cannot be in the future"}
 	}
 	return &date, nil
 }
 
-func schoolToday() string {
-	location, err := time.LoadLocation("Asia/Dhaka")
-	if err == nil {
-		return time.Now().In(location).Format(time.DateOnly)
+func schoolToday(timezone string) string {
+	location, err := time.LoadLocation(timezone)
+	if err != nil {
+		location = time.Local
 	}
-	return time.Now().Format(time.DateOnly)
+	return time.Now().In(location).Format(time.DateOnly)
 }
 
-func useSchoolTodayIfNeeded(status string, paymentDate *time.Time) *time.Time {
+func useSchoolTodayIfNeeded(status string, paymentDate *time.Time, timezone string) *time.Time {
 	if status != "PAID" || paymentDate != nil {
 		return paymentDate
 	}
-	location, err := time.LoadLocation("Asia/Dhaka")
+	location, err := time.LoadLocation(timezone)
 	if err != nil {
-		log.Printf("load Asia/Dhaka timezone: %v", err)
 		location = time.Local
 	}
 	now := time.Now().In(location)
@@ -229,33 +254,32 @@ func useSchoolTodayIfNeeded(status string, paymentDate *time.Time) *time.Time {
 
 func validStatus(status string) bool { return status == "PAID" || status == "UNPAID" }
 
+func validPaymentMethod(method string) bool {
+	switch method {
+	case "", "CASH", "BKASH", "BANK", "CARD", "OTHER":
+		return true
+	}
+	return false
+}
+
+func parseDueDate(value string) (*time.Time, error) {
+	if value == "" {
+		return nil, nil
+	}
+	date, err := time.Parse(time.DateOnly, value)
+	if err != nil || date.Format(time.DateOnly) != value {
+		return nil, badRequestError{message: "due_date must use YYYY-MM-DD format"}
+	}
+	return &date, nil
+}
+
 func pagination(w http.ResponseWriter, r *http.Request) (int, int, bool) {
-	page, err := parsePositiveInt(r.URL.Query().Get("page"), 1)
+	page, limit, err := httpx.Pagination(r)
 	if err != nil {
-		writeError(w, err)
-		return 0, 0, false
-	}
-	limit, err := parsePositiveInt(r.URL.Query().Get("limit"), 20)
-	if err != nil || limit > 100 {
-		writeError(w, badRequestError{message: "limit must be between 1 and 100"})
-		return 0, 0, false
-	}
-	if page > int(^uint(0)>>1)/limit {
-		writeError(w, badRequestError{message: "page is too large"})
+		writeError(w, badRequestError{message: err.Error()})
 		return 0, 0, false
 	}
 	return page, limit, true
-}
-
-func parsePositiveInt(value string, defaultValue int) (int, error) {
-	if value == "" {
-		return defaultValue, nil
-	}
-	parsed, err := strconv.Atoi(value)
-	if err != nil || parsed < 1 {
-		return 0, badRequestError{message: "page and limit must be positive integers"}
-	}
-	return parsed, nil
 }
 
 func idFromRequest(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -283,15 +307,11 @@ func writeError(w http.ResponseWriter, err error) {
 			status, message = http.StatusBadRequest, requestError.Error()
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": message}})
+	httpx.WriteError(w, status, message)
 }
 
 func writeData(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	httpx.WriteData(w, status, data)
 }
 
 var errUnauthorized = errors.New("authentication required")

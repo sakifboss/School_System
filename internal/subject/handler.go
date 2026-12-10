@@ -1,15 +1,14 @@
 package subject
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"school-management/internal/httpx"
 )
 
 type Handler struct{ repository *Repository }
@@ -44,26 +43,18 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
-	page, err := parsePositiveInt(r.URL.Query().Get("page"), 1)
+	page, limit, err := httpx.Pagination(r)
+	if err != nil {
+		writeError(w, badRequestError{message: err.Error()})
+		return
+	}
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
+	subjects, total, err := handler.repository.List(r.Context(), search, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	limit, err := parsePositiveInt(r.URL.Query().Get("limit"), 20)
-	if err != nil || limit > 100 {
-		writeError(w, badRequestError{message: "limit must be between 1 and 100"})
-		return
-	}
-	if page > int(^uint(0)>>1)/limit {
-		writeError(w, badRequestError{message: "page is too large"})
-		return
-	}
-	subjects, err := handler.repository.List(r.Context(), limit, (page-1)*limit)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeData(w, http.StatusOK, map[string]any{"subjects": subjects, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"subjects": subjects, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -109,16 +100,8 @@ func (handler *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func readInput(w http.ResponseWriter, r *http.Request) (input, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
 	var values input
-	if err := decoder.Decode(&values); err != nil {
-		writeError(w, badRequestError{message: "request body must be valid JSON"})
-		return input{}, false
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(w, badRequestError{message: "request body must contain one JSON object"})
+	if !httpx.DecodeJSON(w, r, &values) {
 		return input{}, false
 	}
 	values.Name = strings.TrimSpace(values.Name)
@@ -127,17 +110,6 @@ func readInput(w http.ResponseWriter, r *http.Request) (input, bool) {
 		return input{}, false
 	}
 	return values, true
-}
-
-func parsePositiveInt(value string, defaultValue int) (int, error) {
-	if value == "" {
-		return defaultValue, nil
-	}
-	parsed, err := strconv.Atoi(value)
-	if err != nil || parsed < 1 {
-		return 0, badRequestError{message: "page and limit must be positive integers"}
-	}
-	return parsed, nil
 }
 
 func idFromRequest(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -163,13 +135,9 @@ func writeError(w http.ResponseWriter, err error) {
 			status, message = http.StatusBadRequest, requestError.Error()
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": message}})
+	httpx.WriteError(w, status, message)
 }
 
 func writeData(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	httpx.WriteData(w, status, data)
 }

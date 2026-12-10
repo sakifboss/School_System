@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { storedToken, storedUserRaw, clearAuth } from "@/lib/auth";
 import { useRouter } from "next/navigation";
 import { StudentShell } from "@/components/student-shell";
 import { apiRequest } from "@/lib/api";
@@ -21,8 +22,8 @@ export default function StudentAttendancePage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const savedToken = sessionStorage.getItem("school_token");
-    const savedUser = sessionStorage.getItem("school_user");
+    const savedToken = storedToken();
+    const savedUser = storedUserRaw();
     if (!savedToken || !savedUser) { router.replace("/login"); return; }
     try {
       const user = JSON.parse(savedUser) as StoredUser;
@@ -43,8 +44,7 @@ export default function StudentAttendancePage() {
       } catch (requestError) {
         const message = requestError instanceof Error ? requestError.message : "Could not load attendance.";
         if (message.includes("token") || message.includes("authentication")) {
-          sessionStorage.removeItem("school_token");
-          sessionStorage.removeItem("school_user");
+          clearAuth();
           router.replace("/login");
         } else if (active) setError(message);
       } finally { if (active) setLoading(false); }
@@ -54,8 +54,7 @@ export default function StudentAttendancePage() {
   }, [router, token]);
 
   function signOut() {
-    sessionStorage.removeItem("school_token");
-    sessionStorage.removeItem("school_user");
+    clearAuth();
     router.replace("/login");
   }
 

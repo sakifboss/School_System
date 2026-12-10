@@ -25,13 +25,22 @@ func (repository *Repository) Create(ctx context.Context, values input) (Subject
 	return subject, nil
 }
 
-func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Subject, error) {
+func (repository *Repository) List(ctx context.Context, search string, limit, offset int) ([]Subject, int64, error) {
+	var total int64
+	if err := repository.database.QueryRow(ctx, `
+		SELECT COUNT(*) FROM subjects
+		WHERE ($1::TEXT = '' OR name ILIKE $1 ESCAPE '\')
+	`, search).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := repository.database.Query(ctx, `
 		SELECT id, name, created_at, updated_at
-		FROM subjects ORDER BY name, id LIMIT $1 OFFSET $2
-	`, limit, offset)
+		FROM subjects
+		WHERE ($1::TEXT = '' OR name ILIKE $1 ESCAPE '\')
+		ORDER BY name, id LIMIT $2 OFFSET $3
+	`, search, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -39,11 +48,14 @@ func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Su
 	for rows.Next() {
 		var subject Subject
 		if err := rows.Scan(&subject.ID, &subject.Name, &subject.CreatedAt, &subject.UpdatedAt); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		subjects = append(subjects, subject)
 	}
-	return subjects, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return subjects, total, nil
 }
 
 func (repository *Repository) Get(ctx context.Context, id int64) (Subject, error) {
