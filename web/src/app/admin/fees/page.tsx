@@ -1,16 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { storedToken, storedUserRaw, clearAuth } from "@/lib/auth";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiRequest } from "@/lib/api";
+import { apiRequest, fetchAllPages } from "@/lib/api";
+import { PaginationControls } from "@/components/pagination-controls";
 
 type Student = { id: number; student_id: string; name: string };
 type Fee = { id: number; student_id: number; amount: number; status: "PAID" | "UNPAID"; payment_date: string; description: string; created_at: string };
 type FeeForm = { student_id: string; amount: string; description: string };
 type StoredUser = { name: string; role: string };
 
+const PAGE_SIZE = 20;
 const emptyForm: FeeForm = { student_id: "", amount: "", description: "" };
 const taka = new Intl.NumberFormat("en-BD", { style: "currency", currency: "BDT", maximumFractionDigits: 2 });
 
@@ -21,20 +23,27 @@ export default function AdminFeesPage() {
   const [fees, setFees] = useState<Fee[]>([]);
   const [form, setForm] = useState<FeeForm>(emptyForm);
   const [statusFilter, setStatusFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [updatingFee, setUpdatingFee] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const loadPage = useCallback(async (accessToken: string) => {
+  const loadPage = useCallback(async (accessToken: string, pageToLoad: number, status: string, searchTerm: string) => {
     try {
-      const [studentResponse, feeResponse] = await Promise.all([
-        apiRequest<{ data: { students: Student[] } }>("/api/v1/students?page=1&limit=100", accessToken),
-        apiRequest<{ data: { fees: Fee[] } }>("/api/v1/fees?page=1&limit=100", accessToken),
+      const query = new URLSearchParams({ page: String(pageToLoad), limit: String(PAGE_SIZE) });
+      if (status) query.set("status", status);
+      if (searchTerm.trim()) query.set("search", searchTerm.trim());
+      const [studentList, feeResponse] = await Promise.all([
+        fetchAllPages<Student>("/api/v1/students", accessToken, "students"),
+        apiRequest<{ data: { fees: Fee[]; total: number } }>(`/api/v1/fees?${query.toString()}`, accessToken),
       ]);
-      setStudents(studentResponse.data.students);
+      setStudents(studentList);
       setFees(feeResponse.data.fees);
+      setTotal(feeResponse.data.total ?? feeResponse.data.fees.length);
       setError("");
     } catch (requestError) {
       const message = requestError instanceof Error ? requestError.message : "Could not load fee records.";
@@ -52,9 +61,20 @@ export default function AdminFeesPage() {
     catch { router.replace("/login"); return; }
     token.current = savedToken;
     let active = true;
-    queueMicrotask(() => { if (active) void loadPage(savedToken); });
+    queueMicrotask(() => { if (active) void loadPage(savedToken, 1, "", ""); });
     return () => { active = false; };
   }, [loadPage, router]);
+
+  const firstSearchRun = useRef(true);
+  useEffect(() => {
+    if (firstSearchRun.current) { firstSearchRun.current = false; return; }
+    if (!token.current) return;
+    const timer = setTimeout(() => {
+      setPage(1);
+      void loadPage(token.current, 1, statusFilter, search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, loadPage, statusFilter]);
 
   async function createFee(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,7 +84,7 @@ export default function AdminFeesPage() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ student_id: Number(form.student_id), amount: Number(form.amount), description: form.description.trim() }),
       });
-      setForm(emptyForm); setSuccess("Fee record created as unpaid."); await loadPage(token.current);
+      setForm(emptyForm); setSuccess("Fee record created as unpaid."); await loadPage(token.current, page, statusFilter, search);
     } catch (requestError) { setError(requestError instanceof Error ? requestError.message : "Could not create fee."); }
     finally { setSaving(false); }
   }
@@ -84,7 +104,16 @@ export default function AdminFeesPage() {
 
   function signOut() { clearAuth(); router.replace("/login"); }
 
-  const visibleFees = useMemo(() => statusFilter ? fees.filter((fee) => fee.status === statusFilter) : fees, [fees, statusFilter]);
+  const visibleFees = fees;
+  function goToPage(nextPage: number) {
+    setPage(nextPage);
+    void loadPage(token.current, nextPage, statusFilter, search);
+  }
+  function onStatusChange(nextStatus: string) {
+    setStatusFilter(nextStatus);
+    setPage(1);
+    void loadPage(token.current, 1, nextStatus, search);
+  }
   const studentFor = (studentID: number) => students.find((student) => student.id === studentID);
   const unpaidTotal = fees.filter((fee) => fee.status === "UNPAID").reduce((sum, fee) => sum + fee.amount, 0);
 
@@ -93,12 +122,13 @@ export default function AdminFeesPage() {
   </nav><div className="sidebar-bottom">School Management System<br />Admin workspace</div></aside><main className="main-panel"><header className="topbar"><span className="topbar-title">Admin / Fees</span><div className="user-chip"><span className="avatar">A</span><span>Administrator</span><button className="logout-button" onClick={signOut}>Sign out</button></div></header>
     <section className="content"><div className="students-heading"><div><span className="eyebrow">School accounts</span><h1 className="page-title">Fees</h1><p className="page-subtitle">Create student fee records and track payments.</p></div></div>
       {error && <div className="form-error" role="alert">{error}</div>}{success && <div className="form-success" role="status">{success}</div>}
-      <div className="stats-grid"><article className="stat-card"><span className="stat-label">Fee records</span><strong className="stat-value">{fees.length}</strong><span className="stat-caption">Latest 100 records</span></article><article className="stat-card"><span className="stat-label">Unpaid amount</span><strong className="stat-value">{taka.format(unpaidTotal)}</strong><span className="stat-caption">Across loaded records</span></article></div>
+      <div className="stats-grid"><article className="stat-card"><span className="stat-label">Fee records</span><strong className="stat-value">{total}</strong><span className="stat-caption">All fee records</span></article><article className="stat-card"><span className="stat-label">Unpaid amount</span><strong className="stat-value">{taka.format(unpaidTotal)}</strong><span className="stat-caption">On this page</span></article></div>
       <section className="panel student-record-panel"><div className="panel-heading"><div><h2 className="panel-title">Create fee</h2><p className="attendance-help">New fee records start as unpaid.</p></div></div>
         <form className="fee-form" onSubmit={(event) => void createFee(event)}><label className="field"><span>Student</span><select required value={form.student_id} onChange={(event) => setForm((current) => ({ ...current, student_id: event.target.value }))}><option value="">Select student</option>{students.map((student) => <option key={student.id} value={student.id}>{student.student_id} · {student.name}</option>)}</select></label><label className="field"><span>Amount (BDT)</span><input required type="number" min="0.01" max="99999999.99" step="0.01" value={form.amount} onChange={(event) => setForm((current) => ({ ...current, amount: event.target.value }))} placeholder="1500" /></label><label className="field"><span>Description</span><input required maxLength={2000} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} placeholder="October tuition fee" /></label><button className="primary-button" disabled={saving || students.length === 0}>{saving ? "Saving..." : "Create fee"}</button></form>
       </section>
-      <section className="panel student-record-panel"><div className="panel-heading"><div><h2 className="panel-title">Fee records</h2><span className="panel-note">{visibleFees.length} shown</span></div><label className="field fee-filter"><span>Status</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">All</option><option value="UNPAID">Unpaid</option><option value="PAID">Paid</option></select></label></div>
+      <section className="panel student-record-panel"><div className="panel-heading"><div><h2 className="panel-title">Fee records</h2><span className="panel-note">{visibleFees.length} shown</span></div><label className="field fee-filter"><span>Search</span><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search description" aria-label="Search fees" /></label><label className="field fee-filter"><span>Status</span><select value={statusFilter} onChange={(event) => onStatusChange(event.target.value)}><option value="">All</option><option value="UNPAID">Unpaid</option><option value="PAID">Paid</option></select></label></div>
         {loading ? <div className="empty-state">Loading fees...</div> : visibleFees.length === 0 ? <div className="empty-state">No fee records found.</div> : <div className="table-scroll"><table className="student-table"><thead><tr><th>Student</th><th>Description</th><th>Amount</th><th>Status</th><th>Payment date</th><th>Action</th></tr></thead><tbody>{visibleFees.map((fee) => { const student = studentFor(fee.student_id); return <tr key={fee.id}><td>{student ? <>{student.name}<br /><span className="panel-note">{student.student_id}</span></> : `Student #${fee.student_id}`}</td><td>{fee.description}</td><td>{taka.format(fee.amount)}</td><td><span className={`attendance-status ${fee.status === "PAID" ? "present" : "absent"}`}>{fee.status}</span></td><td>{fee.payment_date || "—"}</td><td><button className="table-action" disabled={updatingFee !== null} onClick={() => void updateStatus(fee)}>{updatingFee === fee.id ? "Saving..." : fee.status === "PAID" ? "Mark unpaid" : "Record payment"}</button></td></tr>; })}</tbody></table></div>}
+        <PaginationControls page={page} limit={PAGE_SIZE} total={total} onPage={goToPage} />
       </section>
     </section></main></div>;
 }
