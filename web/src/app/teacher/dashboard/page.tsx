@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { storedToken, storedUserRaw, clearAuth } from "@/lib/auth";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TeacherShell } from "@/components/teacher-shell";
@@ -24,8 +25,8 @@ export default function TeacherDashboardPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const savedToken = sessionStorage.getItem("school_token");
-    const savedUser = sessionStorage.getItem("school_user");
+    const savedToken = storedToken();
+    const savedUser = storedUserRaw();
     if (!savedToken || !savedUser) { router.replace("/login"); return; }
     try {
       const user = JSON.parse(savedUser) as StoredUser;
@@ -44,8 +45,7 @@ export default function TeacherDashboardPage() {
       } catch (requestError) {
         const message = requestError instanceof Error ? requestError.message : "Could not load your teacher dashboard.";
         if (message.includes("token") || message.includes("authentication")) {
-          sessionStorage.removeItem("school_token");
-          sessionStorage.removeItem("school_user");
+          clearAuth();
           router.replace("/login");
         } else if (active) setError(message);
       } finally { if (active) setLoading(false); }
@@ -55,8 +55,7 @@ export default function TeacherDashboardPage() {
   }, [router, token]);
 
   function signOut() {
-    sessionStorage.removeItem("school_token");
-    sessionStorage.removeItem("school_user");
+    clearAuth();
     router.replace("/login");
   }
 

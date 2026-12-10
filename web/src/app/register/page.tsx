@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { saveAuth } from "@/lib/auth";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -32,8 +33,7 @@ export default function RegisterPage() {
       if (!response.ok || !body.data?.token || !body.data.user) {
         throw new Error(body.error?.message ?? "Could not create account.");
       }
-      sessionStorage.setItem("school_token", body.data.token);
-      sessionStorage.setItem("school_user", JSON.stringify(body.data.user));
+      saveAuth(body.data.token, body.data.user);
       router.replace(body.data.user.role === "ADMIN" ? "/admin/dashboard" : "/student/dashboard");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Could not create account.");

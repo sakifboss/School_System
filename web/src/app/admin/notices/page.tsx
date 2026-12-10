@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { storedToken, storedUserRaw, clearAuth } from "@/lib/auth";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { NoticeList, type Notice } from "@/components/notice-list";
@@ -27,14 +28,14 @@ export default function AdminNoticesPage() {
     } catch (requestError) {
       const message = requestError instanceof Error ? requestError.message : "Could not load notices.";
       if (message.includes("token") || message.includes("authentication")) {
-        sessionStorage.removeItem("school_token"); sessionStorage.removeItem("school_user"); router.replace("/login");
+        clearAuth(); router.replace("/login");
       } else setError(message);
     } finally { setLoading(false); }
   }, [router]);
 
   useEffect(() => {
-    const savedToken = sessionStorage.getItem("school_token");
-    const savedUser = sessionStorage.getItem("school_user");
+    const savedToken = storedToken();
+    const savedUser = storedUserRaw();
     if (!savedToken || !savedUser) { router.replace("/login"); return; }
     try { if ((JSON.parse(savedUser) as StoredUser).role !== "ADMIN") { router.replace("/login"); return; } }
     catch { router.replace("/login"); return; }
@@ -55,7 +56,7 @@ export default function AdminNoticesPage() {
     finally { setSaving(false); }
   }
 
-  function signOut() { sessionStorage.removeItem("school_token"); sessionStorage.removeItem("school_user"); router.replace("/login"); }
+  function signOut() { clearAuth(); router.replace("/login"); }
 
   return <div className="app-shell"><aside className="sidebar"><div className="brand"><span className="brand-mark">S</span><span>SchoolDesk</span></div><div className="nav-label">Workspace</div><nav>
     <Link className="nav-item" href="/admin/dashboard"><span className="nav-icon">▦</span>Overview</Link><Link className="nav-item" href="/admin/students"><span className="nav-icon">♙</span>Students</Link><Link className="nav-item" href="/admin/teachers"><span className="nav-icon">♧</span>Teachers</Link><Link className="nav-item" href="/admin/classes"><span className="nav-icon">▤</span>Classes</Link><Link className="nav-item" href="/admin/subjects"><span className="nav-icon">▧</span>Subjects</Link><Link className="nav-item" href="/admin/exams"><span className="nav-icon">E</span>Exams</Link><Link className="nav-item" href="/admin/results"><span className="nav-icon">R</span>Results</Link><Link className="nav-item" href="/admin/fees"><span className="nav-icon">$</span>Fees</Link><Link className="nav-item active" href="/admin/notices"><span className="nav-icon">!</span>Notices</Link>

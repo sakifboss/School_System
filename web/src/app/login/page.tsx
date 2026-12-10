@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { saveAuth } from "@/lib/auth";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
@@ -30,8 +31,7 @@ export default function LoginPage() {
       if (!response.ok || !body.data?.token || !body.data.user) {
         throw new Error(body.error?.message ?? "Could not sign in.");
       }
-      sessionStorage.setItem("school_token", body.data.token);
-      sessionStorage.setItem("school_user", JSON.stringify(body.data.user));
+      saveAuth(body.data.token, body.data.user);
       const destination = body.data.user.role === "STUDENT" ? "/student/dashboard" : body.data.user.role === "TEACHER" ? "/teacher/dashboard" : "/admin/dashboard";
       router.replace(destination);
     } catch (requestError) {

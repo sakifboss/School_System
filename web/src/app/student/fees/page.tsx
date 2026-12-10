@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { storedToken, storedUserRaw, clearAuth } from "@/lib/auth";
 import { useRouter } from "next/navigation";
 import { StudentShell } from "@/components/student-shell";
 import { apiRequest } from "@/lib/api";
@@ -18,8 +19,8 @@ export default function StudentFeesPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const savedToken = sessionStorage.getItem("school_token");
-    const savedUser = sessionStorage.getItem("school_user");
+    const savedToken = storedToken();
+    const savedUser = storedUserRaw();
     if (!savedToken || !savedUser) { router.replace("/login"); return; }
     try {
       const user = JSON.parse(savedUser) as StoredUser;
@@ -37,14 +38,14 @@ export default function StudentFeesPage() {
       .catch((requestError: unknown) => {
         const message = requestError instanceof Error ? requestError.message : "Could not load your fees.";
         if (message.includes("token") || message.includes("authentication")) {
-          sessionStorage.removeItem("school_token"); sessionStorage.removeItem("school_user"); router.replace("/login");
+          clearAuth(); router.replace("/login");
         } else if (active) setError(message);
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [router, token]);
 
-  function signOut() { sessionStorage.removeItem("school_token"); sessionStorage.removeItem("school_user"); router.replace("/login"); }
+  function signOut() { clearAuth(); router.replace("/login"); }
 
   const unpaidTotal = fees.filter((fee) => fee.status === "UNPAID").reduce((sum, fee) => sum + fee.amount, 0);
   const paidTotal = fees.filter((fee) => fee.status === "PAID").reduce((sum, fee) => sum + fee.amount, 0);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { storedToken, storedUserRaw, clearAuth } from "@/lib/auth";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "@/lib/api";
@@ -38,14 +39,14 @@ export default function AdminFeesPage() {
     } catch (requestError) {
       const message = requestError instanceof Error ? requestError.message : "Could not load fee records.";
       if (message.includes("token") || message.includes("authentication")) {
-        sessionStorage.removeItem("school_token"); sessionStorage.removeItem("school_user"); router.replace("/login");
+        clearAuth(); router.replace("/login");
       } else setError(message);
     } finally { setLoading(false); }
   }, [router]);
 
   useEffect(() => {
-    const savedToken = sessionStorage.getItem("school_token");
-    const savedUser = sessionStorage.getItem("school_user");
+    const savedToken = storedToken();
+    const savedUser = storedUserRaw();
     if (!savedToken || !savedUser) { router.replace("/login"); return; }
     try { if ((JSON.parse(savedUser) as StoredUser).role !== "ADMIN") { router.replace("/login"); return; } }
     catch { router.replace("/login"); return; }
@@ -81,7 +82,7 @@ export default function AdminFeesPage() {
     finally { setUpdatingFee(null); }
   }
 
-  function signOut() { sessionStorage.removeItem("school_token"); sessionStorage.removeItem("school_user"); router.replace("/login"); }
+  function signOut() { clearAuth(); router.replace("/login"); }
 
   const visibleFees = useMemo(() => statusFilter ? fees.filter((fee) => fee.status === statusFilter) : fees, [fees, statusFilter]);
   const studentFor = (studentID: number) => students.find((student) => student.id === studentID);

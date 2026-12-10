@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { storedToken, storedUserRaw, clearAuth } from "@/lib/auth";
 import { useRouter } from "next/navigation";
 import { TeacherShell } from "@/components/teacher-shell";
 import { apiRequest } from "@/lib/api";
@@ -32,8 +33,8 @@ export default function TeacherAttendancePage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const savedToken = sessionStorage.getItem("school_token");
-    const savedUser = sessionStorage.getItem("school_user");
+    const savedToken = storedToken();
+    const savedUser = storedUserRaw();
     if (!savedToken || !savedUser) { router.replace("/login"); return; }
     try {
       const user = JSON.parse(savedUser) as StoredUser;
@@ -57,8 +58,7 @@ export default function TeacherAttendancePage() {
       } catch (requestError) {
         const message = requestError instanceof Error ? requestError.message : "Could not load assigned classes.";
         if (message.includes("token") || message.includes("authentication")) {
-          sessionStorage.removeItem("school_token");
-          sessionStorage.removeItem("school_user");
+          clearAuth();
           router.replace("/login");
         } else if (active) setError(message);
       }
@@ -85,8 +85,7 @@ export default function TeacherAttendancePage() {
       }).catch((requestError: unknown) => {
         const message = requestError instanceof Error ? requestError.message : "Could not load attendance.";
         if (message.includes("token") || message.includes("authentication")) {
-          sessionStorage.removeItem("school_token");
-          sessionStorage.removeItem("school_user");
+          clearAuth();
           router.replace("/login");
         } else if (active) setError(message);
       }).finally(() => { if (active) setLoading(false); });
@@ -112,8 +111,7 @@ export default function TeacherAttendancePage() {
   }
 
   function signOut() {
-    sessionStorage.removeItem("school_token");
-    sessionStorage.removeItem("school_user");
+    clearAuth();
     router.replace("/login");
   }
 

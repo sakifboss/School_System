@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { storedToken, clearAuth } from "@/lib/auth";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -42,8 +43,7 @@ export default function AdminTeachersPage() {
     } catch (requestError) {
       const message = requestError instanceof Error ? requestError.message : "Could not load teacher records.";
       if (message.includes("token") || message.includes("authentication")) {
-        sessionStorage.removeItem("school_token");
-        sessionStorage.removeItem("school_user");
+        clearAuth();
         router.replace("/login");
         return;
       }
@@ -54,7 +54,7 @@ export default function AdminTeachersPage() {
   }, [router]);
 
   useEffect(() => {
-    const savedToken = sessionStorage.getItem("school_token");
+    const savedToken = storedToken();
     if (!savedToken) { router.replace("/login"); return; }
     token.current = savedToken;
     let active = true;
@@ -111,8 +111,7 @@ export default function AdminTeachersPage() {
   }
 
   function signOut() {
-    sessionStorage.removeItem("school_token");
-    sessionStorage.removeItem("school_user");
+    clearAuth();
     router.replace("/login");
   }
 

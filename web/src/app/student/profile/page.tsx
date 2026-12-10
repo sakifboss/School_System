@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { storedToken, storedUserRaw, clearAuth } from "@/lib/auth";
 import { useRouter } from "next/navigation";
 import { StudentShell } from "@/components/student-shell";
 import { apiRequest } from "@/lib/api";
@@ -19,8 +20,8 @@ export default function StudentProfilePage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const savedToken = sessionStorage.getItem("school_token");
-    const savedUser = sessionStorage.getItem("school_user");
+    const savedToken = storedToken();
+    const savedUser = storedUserRaw();
     if (!savedToken || !savedUser) { router.replace("/login"); return; }
     try {
       const user = JSON.parse(savedUser) as StoredUser;
@@ -39,13 +40,13 @@ export default function StudentProfilePage() {
       if (active) { setProfile(dashboard.data.profile); setStudentName(dashboard.data.profile.name); setClasses(classResponse.data.classes); }
     }).catch((requestError: unknown) => {
       const message = requestError instanceof Error ? requestError.message : "Could not load your student profile.";
-      if (message.includes("token") || message.includes("authentication")) { sessionStorage.removeItem("school_token"); sessionStorage.removeItem("school_user"); router.replace("/login"); }
+      if (message.includes("token") || message.includes("authentication")) { clearAuth(); router.replace("/login"); }
       else if (active) setError(message);
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [router, token]);
 
-  function signOut() { sessionStorage.removeItem("school_token"); sessionStorage.removeItem("school_user"); router.replace("/login"); }
+  function signOut() { clearAuth(); router.replace("/login"); }
 
   if (!token || loading) return <main className="loading">Loading your profile...</main>;
   if (!profile) return <StudentShell active="profile" studentName={studentName} onSignOut={signOut}><section className="content"><span className="eyebrow">Student account</span><h1 className="page-title">Profile unavailable</h1><p className="page-subtitle">{error || "Your school record could not be loaded."}</p><p className="pending-help">If your login has not been linked to a student record, ask the school Admin to link it from Students.</p></section></StudentShell>;
