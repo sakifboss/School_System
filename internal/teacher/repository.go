@@ -13,10 +13,14 @@ import (
 
 type Repository struct {
 	database *pgxpool.Pool
+	timezone string
 }
 
-func NewRepository(database *pgxpool.Pool) *Repository {
-	return &Repository{database: database}
+func NewRepository(database *pgxpool.Pool, timezone string) *Repository {
+	if timezone == "" {
+		timezone = "Asia/Dhaka"
+	}
+	return &Repository{database: database, timezone: timezone}
 }
 
 func (repository *Repository) Create(ctx context.Context, values input) (Teacher, error) {
@@ -223,8 +227,8 @@ func (repository *Repository) Dashboard(ctx context.Context, userID int64) (Teac
 		JOIN classes c ON c.id = s.class_id
 		JOIN teachers t ON t.id = c.teacher_id
 		WHERE t.user_id = $1
-			AND a.attendance_date = (NOW() AT TIME ZONE 'Asia/Dhaka')::DATE
-	`, userID).Scan(
+			AND a.attendance_date = (NOW() AT TIME ZONE $2)::DATE
+	`, userID, repository.timezone).Scan(
 		&dashboard.TodayAttendance.TotalCount,
 		&dashboard.TodayAttendance.PresentCount,
 		&dashboard.TodayAttendance.AbsentCount,

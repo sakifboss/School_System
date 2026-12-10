@@ -2,7 +2,6 @@ package fee
 
 import (
 	"errors"
-	"log"
 	"math"
 	"net/http"
 	"strconv"
@@ -15,13 +14,21 @@ import (
 	"school-management/internal/httpx"
 )
 
-type Handler struct{ repository *Repository }
+type Handler struct {
+	repository *Repository
+	timezone   string
+}
 
 type badRequestError struct{ message string }
 
 func (err badRequestError) Error() string { return err.message }
 
-func NewHandler(repository *Repository) *Handler { return &Handler{repository: repository} }
+func NewHandler(repository *Repository, timezone string) *Handler {
+	if timezone == "" {
+		timezone = "Asia/Dhaka"
+	}
+	return &Handler{repository: repository, timezone: timezone}
+}
 
 func RegisterRoutes(router chi.Router, handler *Handler, authenticate func(http.Handler) http.Handler, requireRoles func(...string) func(http.Handler) http.Handler) {
 	adminOnly := requireRoles("ADMIN")
@@ -85,7 +92,7 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: "description must be at most 2000 characters"})
 		return
 	}
-	paymentDate, err := parsePaymentDate(values.PaymentDate)
+	paymentDate, err := parsePaymentDate(values.PaymentDate, handler.timezone)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -94,7 +101,7 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: "UNPAID fees cannot have a payment_date"})
 		return
 	}
-	paymentDate = useSchoolTodayIfNeeded(values.Status, paymentDate)
+	paymentDate = useSchoolTodayIfNeeded(values.Status, paymentDate, handler.timezone)
 
 	fee, err := handler.repository.Create(r.Context(), values, paymentDate)
 	if err != nil {
@@ -159,7 +166,7 @@ func (handler *Handler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: "status must be PAID or UNPAID"})
 		return
 	}
-	paymentDate, err := parsePaymentDate(values.PaymentDate)
+	paymentDate, err := parsePaymentDate(values.PaymentDate, handler.timezone)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -168,7 +175,7 @@ func (handler *Handler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: "UNPAID fees cannot have a payment_date"})
 		return
 	}
-	paymentDate = useSchoolTodayIfNeeded(values.Status, paymentDate)
+	paymentDate = useSchoolTodayIfNeeded(values.Status, paymentDate, handler.timezone)
 	fee, err := handler.repository.UpdateStatus(r.Context(), id, values.Status, paymentDate)
 	if err != nil {
 		writeError(w, err)
@@ -181,7 +188,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
 	return httpx.DecodeJSON(w, r, destination)
 }
 
-func parsePaymentDate(value string) (*time.Time, error) {
+func parsePaymentDate(value string, timezone string) (*time.Time, error) {
 	if value == "" {
 		return nil, nil
 	}
@@ -189,27 +196,26 @@ func parsePaymentDate(value string) (*time.Time, error) {
 	if err != nil || date.Format(time.DateOnly) != value {
 		return nil, badRequestError{message: "payment_date must use YYYY-MM-DD format"}
 	}
-	if value > schoolToday() {
+	if value > schoolToday(timezone) {
 		return nil, badRequestError{message: "payment_date cannot be in the future"}
 	}
 	return &date, nil
 }
 
-func schoolToday() string {
-	location, err := time.LoadLocation("Asia/Dhaka")
-	if err == nil {
-		return time.Now().In(location).Format(time.DateOnly)
+func schoolToday(timezone string) string {
+	location, err := time.LoadLocation(timezone)
+	if err != nil {
+		location = time.Local
 	}
-	return time.Now().Format(time.DateOnly)
+	return time.Now().In(location).Format(time.DateOnly)
 }
 
-func useSchoolTodayIfNeeded(status string, paymentDate *time.Time) *time.Time {
+func useSchoolTodayIfNeeded(status string, paymentDate *time.Time, timezone string) *time.Time {
 	if status != "PAID" || paymentDate != nil {
 		return paymentDate
 	}
-	location, err := time.LoadLocation("Asia/Dhaka")
+	location, err := time.LoadLocation(timezone)
 	if err != nil {
-		log.Printf("load Asia/Dhaka timezone: %v", err)
 		location = time.Local
 	}
 	now := time.Now().In(location)

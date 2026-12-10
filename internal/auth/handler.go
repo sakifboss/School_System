@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 	"school-management/internal/httpx"
+	"school-management/internal/middleware"
 )
 
 type Handler struct {
@@ -28,8 +29,9 @@ func NewHandler(database *pgxpool.Pool, jwtSecret string) *Handler {
 }
 
 func (h *Handler) RegisterRoutes(router chi.Router) {
-	router.Post("/api/v1/auth/register", h.Register)
-	router.Post("/api/v1/auth/login", h.Login)
+	authRateLimit := middleware.RateLimit(10, time.Minute)
+	router.With(authRateLimit).Post("/api/v1/auth/register", h.Register)
+	router.With(authRateLimit).Post("/api/v1/auth/login", h.Login)
 	router.Group(func(protected chi.Router) {
 		protected.Use(h.tokenizer.Authenticate)
 		protected.Get("/api/v1/me", h.Me)
