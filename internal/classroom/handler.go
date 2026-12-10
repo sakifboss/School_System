@@ -83,26 +83,18 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
-	page, err := parsePositiveInt(r.URL.Query().Get("page"), 1)
+	page, limit, err := httpx.Pagination(r)
+	if err != nil {
+		writeError(w, badRequestError{message: err.Error()})
+		return
+	}
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
+	classes, total, err := handler.repository.List(r.Context(), search, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	limit, err := parsePositiveInt(r.URL.Query().Get("limit"), 20)
-	if err != nil || limit > 100 {
-		writeError(w, badRequestError{message: "limit must be between 1 and 100"})
-		return
-	}
-	if page > int(^uint(0)>>1)/limit {
-		writeError(w, badRequestError{message: "page is too large"})
-		return
-	}
-	classes, err := handler.repository.List(r.Context(), limit, (page-1)*limit)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeData(w, http.StatusOK, map[string]any{"classes": classes, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"classes": classes, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -163,17 +155,6 @@ func readInput(w http.ResponseWriter, r *http.Request) (input, bool) {
 		return input{}, false
 	}
 	return values, true
-}
-
-func parsePositiveInt(value string, defaultValue int) (int, error) {
-	if value == "" {
-		return defaultValue, nil
-	}
-	parsed, err := strconv.Atoi(value)
-	if err != nil || parsed < 1 {
-		return 0, badRequestError{message: "page and limit must be positive integers"}
-	}
-	return parsed, nil
 }
 
 func idFromRequest(w http.ResponseWriter, r *http.Request) (int64, bool) {

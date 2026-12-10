@@ -35,13 +35,22 @@ func (repository *Repository) Create(ctx context.Context, values input) (Teacher
 	return teacher, nil
 }
 
-func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Teacher, error) {
+func (repository *Repository) List(ctx context.Context, search string, limit, offset int) ([]Teacher, int64, error) {
+	var total int64
+	if err := repository.database.QueryRow(ctx, `
+		SELECT COUNT(*) FROM teachers
+		WHERE ($1::TEXT = '' OR name ILIKE $1 ESCAPE '\' OR teacher_id ILIKE $1 ESCAPE '\' OR email ILIKE $1 ESCAPE '\' OR subject ILIKE $1 ESCAPE '\')
+	`, search).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := repository.database.Query(ctx, `
 		SELECT id, teacher_id, name, email, phone, subject, (user_id IS NOT NULL), created_at, updated_at
-		FROM teachers ORDER BY id LIMIT $1 OFFSET $2
-	`, limit, offset)
+		FROM teachers
+		WHERE ($1::TEXT = '' OR name ILIKE $1 ESCAPE '\' OR teacher_id ILIKE $1 ESCAPE '\' OR email ILIKE $1 ESCAPE '\' OR subject ILIKE $1 ESCAPE '\')
+		ORDER BY id LIMIT $2 OFFSET $3
+	`, search, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -49,14 +58,14 @@ func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Te
 	for rows.Next() {
 		var teacher Teacher
 		if err := scanTeacher(rows, &teacher); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		teachers = append(teachers, teacher)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return teachers, nil
+	return teachers, total, nil
 }
 
 func (repository *Repository) Get(ctx context.Context, id int64) (Teacher, error) {

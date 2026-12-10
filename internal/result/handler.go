@@ -128,12 +128,13 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	results, err := handler.repository.ListForStudent(r.Context(), studentID, limit, (page-1)*limit)
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
+	results, total, err := handler.repository.ListForStudent(r.Context(), studentID, search, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"results": results, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"results": results, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) ListForExam(w http.ResponseWriter, r *http.Request) {
@@ -169,12 +170,13 @@ func (handler *Handler) ListForExam(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	results, err := handler.repository.ListForExam(r.Context(), examID, limit, (page-1)*limit)
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
+	results, total, err := handler.repository.ListForExam(r.Context(), examID, search, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"results": results, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"results": results, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) UpdateMarks(w http.ResponseWriter, r *http.Request) {

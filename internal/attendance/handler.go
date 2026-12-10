@@ -130,12 +130,16 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	records, err := handler.repository.ListForStudent(r.Context(), studentID, limit, (page-1)*limit)
+	status := statusFilter(w, r)
+	if status == "\x00invalid" {
+		return
+	}
+	records, total, err := handler.repository.ListForStudent(r.Context(), studentID, status, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"attendance": records, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"attendance": records, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) ListForClass(w http.ResponseWriter, r *http.Request) {
@@ -176,12 +180,29 @@ func (handler *Handler) ListForClass(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	records, err := handler.repository.ListForClass(r.Context(), classID, date, limit, (page-1)*limit)
+	status := statusFilter(w, r)
+	if status == "\x00invalid" {
+		return
+	}
+	records, total, err := handler.repository.ListForClass(r.Context(), classID, date, status, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"class_id": classID, "date": dateText, "attendance": records, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"class_id": classID, "date": dateText, "attendance": records, "page": page, "limit": limit, "total": total})
+}
+
+// statusFilter reads the optional ?status= filter. It returns "\x00invalid"
+// (after writing a 400) for values outside the valid attendance statuses.
+func statusFilter(w http.ResponseWriter, r *http.Request) string {
+	status := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status")))
+	switch status {
+	case "", "PRESENT", "ABSENT":
+		return status
+	default:
+		writeError(w, badRequestError{message: "status must be PRESENT or ABSENT"})
+		return "\x00invalid"
+	}
 }
 
 func parseDate(value string) (time.Time, error) {

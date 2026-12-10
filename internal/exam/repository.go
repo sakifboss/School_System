@@ -44,15 +44,23 @@ func (repository *Repository) Create(ctx context.Context, values input, examDate
 	return exam, nil
 }
 
-func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Exam, error) {
+func (repository *Repository) List(ctx context.Context, search string, limit, offset int) ([]Exam, int64, error) {
+	var total int64
+	if err := repository.database.QueryRow(ctx, `
+		SELECT COUNT(*) FROM exams e JOIN classes c ON c.id = e.class_id
+		WHERE ($1::TEXT = '' OR e.name ILIKE $1 ESCAPE '\' OR c.name ILIKE $1 ESCAPE '\')
+	`, search).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := repository.database.Query(ctx, `
 		SELECT e.id, e.name, e.class_id, c.name, e.exam_date::TEXT, e.created_at
 		FROM exams e JOIN classes c ON c.id = e.class_id
+		WHERE ($1::TEXT = '' OR e.name ILIKE $1 ESCAPE '\' OR c.name ILIKE $1 ESCAPE '\')
 		ORDER BY e.exam_date DESC, e.id DESC
-		LIMIT $1 OFFSET $2
-	`, limit, offset)
+		LIMIT $2 OFFSET $3
+	`, search, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -60,36 +68,54 @@ func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Ex
 	for rows.Next() {
 		var exam Exam
 		if err := rows.Scan(&exam.ID, &exam.Name, &exam.ClassID, &exam.ClassName, &exam.ExamDate, &exam.CreatedAt); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		exams = append(exams, exam)
 	}
-	return exams, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return exams, total, nil
 }
 
-func (repository *Repository) ListForTeacher(ctx context.Context, userID int64, limit, offset int) ([]Exam, error) {
+func (repository *Repository) ListForTeacher(ctx context.Context, userID int64, search string, limit, offset int) ([]Exam, int64, error) {
+	var total int64
+	if err := repository.database.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM exams e
+		JOIN classes c ON c.id = e.class_id
+		JOIN teachers t ON t.id = c.teacher_id
+		WHERE t.user_id = $1
+			AND ($2::TEXT = '' OR e.name ILIKE $2 ESCAPE '\' OR c.name ILIKE $2 ESCAPE '\')
+	`, userID, search).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := repository.database.Query(ctx, `
 		SELECT e.id, e.name, e.class_id, c.name, e.exam_date::TEXT, e.created_at
 		FROM exams e
 		JOIN classes c ON c.id = e.class_id
 		JOIN teachers t ON t.id = c.teacher_id
 		WHERE t.user_id = $1
+			AND ($2::TEXT = '' OR e.name ILIKE $2 ESCAPE '\' OR c.name ILIKE $2 ESCAPE '\')
 		ORDER BY e.exam_date DESC, e.id DESC
-		LIMIT $2 OFFSET $3
-	`, userID, limit, offset)
+		LIMIT $3 OFFSET $4
+	`, userID, search, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	exams := make([]Exam, 0)
 	for rows.Next() {
 		var exam Exam
 		if err := rows.Scan(&exam.ID, &exam.Name, &exam.ClassID, &exam.ClassName, &exam.ExamDate, &exam.CreatedAt); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		exams = append(exams, exam)
 	}
-	return exams, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return exams, total, nil
 }
 
 func (repository *Repository) Get(ctx context.Context, id int64) (Exam, error) {

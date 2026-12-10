@@ -119,27 +119,18 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
-	page, err := parsePageValue(r.URL.Query().Get("page"), 1)
+	page, limit, err := httpx.Pagination(r)
+	if err != nil {
+		writeError(w, badRequestError{message: err.Error()})
+		return
+	}
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
+	teachers, total, err := handler.repository.List(r.Context(), search, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	limit, err := parsePageValue(r.URL.Query().Get("limit"), 20)
-	if err != nil || limit > 100 {
-		writeError(w, badRequestError{message: "limit must be between 1 and 100"})
-		return
-	}
-	maxInt := int(^uint(0) >> 1)
-	if page > maxInt/limit {
-		writeError(w, badRequestError{message: "page is too large"})
-		return
-	}
-	teachers, err := handler.repository.List(r.Context(), limit, (page-1)*limit)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeData(w, http.StatusOK, map[string]any{"teachers": teachers, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"teachers": teachers, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -223,17 +214,6 @@ func validate(values input) error {
 		return fmt.Errorf("subject must be at most 100 characters")
 	}
 	return nil
-}
-
-func parsePageValue(value string, defaultValue int) (int, error) {
-	if value == "" {
-		return defaultValue, nil
-	}
-	page, err := strconv.Atoi(value)
-	if err != nil || page < 1 {
-		return 0, badRequestError{message: "page and limit must be positive integers"}
-	}
-	return page, nil
 }
 
 func idFromRequest(w http.ResponseWriter, r *http.Request) (int64, bool) {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/mail"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -115,27 +114,19 @@ func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
-	page, err := positiveQueryInt(r.URL.Query(), "page", 1)
+	page, limit, err := httpx.Pagination(r)
 	if err != nil {
 		writeStudentError(w, invalidRequest(err))
 		return
 	}
-	limit, err := positiveQueryInt(r.URL.Query(), "limit", 20)
-	if err != nil || limit > 100 {
-		writeStudentError(w, invalidRequest(fmt.Errorf("limit must be between 1 and 100")))
-		return
-	}
-	maxInt := int(^uint(0) >> 1)
-	if page > maxInt/limit {
-		writeStudentError(w, invalidRequest(fmt.Errorf("page is too large")))
-		return
-	}
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
 
 	var students []Student
+	var total int64
 	if claims, ok := auth.ClaimsFromContext(r.Context()); ok && claims.Role == "TEACHER" {
-		students, err = handler.repository.ListForTeacher(r.Context(), claims.UserID, limit, (page-1)*limit)
+		students, total, err = handler.repository.ListForTeacher(r.Context(), claims.UserID, search, limit, (page-1)*limit)
 	} else {
-		students, err = handler.repository.List(r.Context(), limit, (page-1)*limit)
+		students, total, err = handler.repository.List(r.Context(), search, limit, (page-1)*limit)
 	}
 	if err != nil {
 		writeStudentError(w, err)
@@ -145,6 +136,7 @@ func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
 		"students": students,
 		"page":     page,
 		"limit":    limit,
+		"total":    total,
 	})
 }
 
@@ -154,31 +146,23 @@ func (handler *Handler) ListAssignedClass(w http.ResponseWriter, r *http.Request
 		writeStudentError(w, invalidRequest(fmt.Errorf("class ID must be a positive integer")))
 		return
 	}
-	page, err := positiveQueryInt(r.URL.Query(), "page", 1)
+	page, limit, err := httpx.Pagination(r)
 	if err != nil {
 		writeStudentError(w, invalidRequest(err))
 		return
 	}
-	limit, err := positiveQueryInt(r.URL.Query(), "limit", 20)
-	if err != nil || limit > 100 {
-		writeStudentError(w, invalidRequest(fmt.Errorf("limit must be between 1 and 100")))
-		return
-	}
-	if page > int(^uint(0)>>1)/limit {
-		writeStudentError(w, invalidRequest(fmt.Errorf("page is too large")))
-		return
-	}
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
 	claims, ok := auth.ClaimsFromContext(r.Context())
 	if !ok {
 		writeStudentError(w, invalidRequest(fmt.Errorf("authentication required")))
 		return
 	}
-	students, err := handler.repository.ListForAssignedClass(r.Context(), claims.UserID, classID, limit, (page-1)*limit)
+	students, total, err := handler.repository.ListForAssignedClass(r.Context(), claims.UserID, classID, search, limit, (page-1)*limit)
 	if err != nil {
 		writeStudentError(w, err)
 		return
 	}
-	writeStudentData(w, http.StatusOK, map[string]any{"students": students, "page": page, "limit": limit})
+	writeStudentData(w, http.StatusOK, map[string]any{"students": students, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -285,18 +269,6 @@ func validateInput(values input) error {
 		return fmt.Errorf("address must be at most 2000 characters")
 	}
 	return nil
-}
-
-func positiveQueryInt(query url.Values, name string, defaultValue int) (int, error) {
-	value := query.Get(name)
-	if value == "" {
-		return defaultValue, nil
-	}
-	parsed, err := strconv.Atoi(value)
-	if err != nil || parsed < 1 {
-		return 0, fmt.Errorf("%s must be a positive integer", name)
-	}
-	return parsed, nil
 }
 
 func studentIDFromRequest(w http.ResponseWriter, r *http.Request) (int64, bool) {

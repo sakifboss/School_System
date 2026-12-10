@@ -43,12 +43,13 @@ func (handler *Handler) ListForStudent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	fees, err := handler.repository.ListForStudentUser(r.Context(), claims.UserID, limit, (page-1)*limit)
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
+	fees, total, err := handler.repository.ListForStudentUser(r.Context(), claims.UserID, search, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"fees": fees, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"fees": fees, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) Create(w http.ResponseWriter, r *http.Request) {
@@ -122,12 +123,13 @@ func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
 		writeError(w, badRequestError{message: "status must be PAID or UNPAID"})
 		return
 	}
-	fees, err := handler.repository.List(r.Context(), studentID, status, limit, (page-1)*limit)
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
+	fees, total, err := handler.repository.List(r.Context(), studentID, status, search, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"fees": fees, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"fees": fees, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) Get(w http.ResponseWriter, r *http.Request) {

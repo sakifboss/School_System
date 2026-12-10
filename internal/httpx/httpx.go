@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -81,6 +82,21 @@ func parsePositiveInt(value string, defaultValue int) (int, error) {
 		return 0, errors.New("page and limit must be positive integers")
 	}
 	return parsed, nil
+}
+
+// SearchPattern converts a user search term into a SQL LIKE pattern.
+// LIKE wildcards in the term are escaped, so use it with ESCAPE '\'.
+// An empty term returns "" so callers can skip the filter entirely.
+func SearchPattern(term string) string {
+	term = strings.TrimSpace(term)
+	if term == "" {
+		return ""
+	}
+	if len(term) > 100 {
+		term = term[:100]
+	}
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(term)
+	return "%" + escaped + "%"
 }
 
 // PathID parses a positive integer chi URL parameter.

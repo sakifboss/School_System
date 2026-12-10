@@ -25,13 +25,22 @@ func (repository *Repository) Create(ctx context.Context, values input) (Class, 
 	return class, nil
 }
 
-func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Class, error) {
+func (repository *Repository) List(ctx context.Context, search string, limit, offset int) ([]Class, int64, error) {
+	var total int64
+	if err := repository.database.QueryRow(ctx, `
+		SELECT COUNT(*) FROM classes
+		WHERE ($1::TEXT = '' OR name ILIKE $1 ESCAPE '\' OR section ILIKE $1 ESCAPE '\')
+	`, search).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := repository.database.Query(ctx, `
 		SELECT id, name, section, COALESCE(teacher_id, 0), created_at, updated_at
-		FROM classes ORDER BY name, section, id LIMIT $1 OFFSET $2
-	`, limit, offset)
+		FROM classes
+		WHERE ($1::TEXT = '' OR name ILIKE $1 ESCAPE '\' OR section ILIKE $1 ESCAPE '\')
+		ORDER BY name, section, id LIMIT $2 OFFSET $3
+	`, search, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -39,11 +48,14 @@ func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Cl
 	for rows.Next() {
 		var class Class
 		if err := rows.Scan(&class.ID, &class.Name, &class.Section, &class.TeacherID, &class.CreatedAt, &class.UpdatedAt); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		classes = append(classes, class)
 	}
-	return classes, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return classes, total, nil
 }
 
 func (repository *Repository) Get(ctx context.Context, id int64) (Class, error) {

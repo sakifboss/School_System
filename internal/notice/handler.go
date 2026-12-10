@@ -3,7 +3,6 @@ package notice
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -62,12 +61,13 @@ func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	notices, err := handler.repository.List(r.Context(), limit, (page-1)*limit)
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
+	notices, total, err := handler.repository.List(r.Context(), search, limit, (page-1)*limit)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not list notices")
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"notices": notices, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"notices": notices, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -89,29 +89,7 @@ func (handler *Handler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 func pageAndLimit(r *http.Request) (int, int, error) {
-	page, err := parsePositiveQuery(r.URL.Query().Get("page"), 1)
-	if err != nil {
-		return 0, 0, fmt.Errorf("page must be a positive integer")
-	}
-	limit, err := parsePositiveQuery(r.URL.Query().Get("limit"), 20)
-	if err != nil || limit > 100 {
-		return 0, 0, fmt.Errorf("limit must be between 1 and 100")
-	}
-	if page > int(^uint(0)>>1)/limit {
-		return 0, 0, fmt.Errorf("page is too large")
-	}
-	return page, limit, nil
-}
-
-func parsePositiveQuery(value string, defaultValue int) (int, error) {
-	if value == "" {
-		return defaultValue, nil
-	}
-	parsed, err := strconv.Atoi(value)
-	if err != nil || parsed < 1 {
-		return 0, fmt.Errorf("value must be a positive integer")
-	}
-	return parsed, nil
+	return httpx.Pagination(r)
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {

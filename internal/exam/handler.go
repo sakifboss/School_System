@@ -74,18 +74,20 @@ func (handler *Handler) List(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	search := httpx.SearchPattern(r.URL.Query().Get("search"))
 	var exams []Exam
+	var total int64
 	var err error
 	if claims, ok := auth.ClaimsFromContext(r.Context()); ok && claims.Role == "TEACHER" {
-		exams, err = handler.repository.ListForTeacher(r.Context(), claims.UserID, limit, (page-1)*limit)
+		exams, total, err = handler.repository.ListForTeacher(r.Context(), claims.UserID, search, limit, (page-1)*limit)
 	} else {
-		exams, err = handler.repository.List(r.Context(), limit, (page-1)*limit)
+		exams, total, err = handler.repository.List(r.Context(), search, limit, (page-1)*limit)
 	}
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeData(w, http.StatusOK, map[string]any{"exams": exams, "page": page, "limit": limit})
+	writeData(w, http.StatusOK, map[string]any{"exams": exams, "page": page, "limit": limit, "total": total})
 }
 
 func (handler *Handler) Get(w http.ResponseWriter, r *http.Request) {

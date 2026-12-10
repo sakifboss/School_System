@@ -39,15 +39,24 @@ func (repository *Repository) Create(ctx context.Context, values input) (Student
 	return student, nil
 }
 
-func (repository *Repository) List(ctx context.Context, limit, offset int) ([]Student, error) {
+func (repository *Repository) List(ctx context.Context, search string, limit, offset int) ([]Student, int64, error) {
+	var total int64
+	if err := repository.database.QueryRow(ctx, `
+		SELECT COUNT(*) FROM students
+		WHERE ($1::TEXT = '' OR name ILIKE $1 ESCAPE '\' OR student_id ILIKE $1 ESCAPE '\' OR email ILIKE $1 ESCAPE '\')
+	`, search).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := repository.database.Query(ctx, `
 		SELECT id, student_id, name, email, phone,
 			COALESCE(TO_CHAR(date_of_birth, 'YYYY-MM-DD'), ''), gender, address,
 			COALESCE(class_id, 0), (user_id IS NOT NULL), created_at, updated_at
-		FROM students ORDER BY id LIMIT $1 OFFSET $2
-	`, limit, offset)
+		FROM students
+		WHERE ($1::TEXT = '' OR name ILIKE $1 ESCAPE '\' OR student_id ILIKE $1 ESCAPE '\' OR email ILIKE $1 ESCAPE '\')
+		ORDER BY id LIMIT $2 OFFSET $3
+	`, search, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -55,17 +64,28 @@ func (repository *Repository) List(ctx context.Context, limit, offset int) ([]St
 	for rows.Next() {
 		var student Student
 		if err := scanStudent(rows, &student); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		students = append(students, student)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return students, nil
+	return students, total, nil
 }
 
-func (repository *Repository) ListForTeacher(ctx context.Context, userID int64, limit, offset int) ([]Student, error) {
+func (repository *Repository) ListForTeacher(ctx context.Context, userID int64, search string, limit, offset int) ([]Student, int64, error) {
+	var total int64
+	if err := repository.database.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM students s
+		JOIN classes c ON c.id = s.class_id
+		JOIN teachers t ON t.id = c.teacher_id
+		WHERE t.user_id = $1
+			AND ($2::TEXT = '' OR s.name ILIKE $2 ESCAPE '\' OR s.student_id ILIKE $2 ESCAPE '\' OR s.email ILIKE $2 ESCAPE '\')
+	`, userID, search).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := repository.database.Query(ctx, `
 		SELECT s.id, s.student_id, s.name, s.email, s.phone,
 			COALESCE(TO_CHAR(s.date_of_birth, 'YYYY-MM-DD'), ''), s.gender, s.address,
@@ -74,25 +94,29 @@ func (repository *Repository) ListForTeacher(ctx context.Context, userID int64, 
 		JOIN classes c ON c.id = s.class_id
 		JOIN teachers t ON t.id = c.teacher_id
 		WHERE t.user_id = $1
+			AND ($2::TEXT = '' OR s.name ILIKE $2 ESCAPE '\' OR s.student_id ILIKE $2 ESCAPE '\' OR s.email ILIKE $2 ESCAPE '\')
 		ORDER BY c.name, c.section, s.name, s.id
-		LIMIT $2 OFFSET $3
-	`, userID, limit, offset)
+		LIMIT $3 OFFSET $4
+	`, userID, search, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	students := make([]Student, 0)
 	for rows.Next() {
 		var student Student
 		if err := scanStudent(rows, &student); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		students = append(students, student)
 	}
-	return students, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return students, total, nil
 }
 
-func (repository *Repository) ListForAssignedClass(ctx context.Context, userID, classID int64, limit, offset int) ([]Student, error) {
+func (repository *Repository) ListForAssignedClass(ctx context.Context, userID, classID int64, search string, limit, offset int) ([]Student, int64, error) {
 	var assigned bool
 	if err := repository.database.QueryRow(ctx, `
 		SELECT EXISTS (
@@ -100,31 +124,44 @@ func (repository *Repository) ListForAssignedClass(ctx context.Context, userID, 
 			WHERE c.id = $1 AND t.user_id = $2
 		)
 	`, classID, userID).Scan(&assigned); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if !assigned {
-		return nil, errClassNotAssigned
+		return nil, 0, errClassNotAssigned
+	}
+	var total int64
+	if err := repository.database.QueryRow(ctx, `
+		SELECT COUNT(*) FROM students
+		WHERE class_id = $1
+			AND ($2::TEXT = '' OR name ILIKE $2 ESCAPE '\' OR student_id ILIKE $2 ESCAPE '\' OR email ILIKE $2 ESCAPE '\')
+	`, classID, search).Scan(&total); err != nil {
+		return nil, 0, err
 	}
 	rows, err := repository.database.Query(ctx, `
 		SELECT id, student_id, name, email, phone,
 			COALESCE(TO_CHAR(date_of_birth, 'YYYY-MM-DD'), ''), gender, address,
 			COALESCE(class_id, 0), (user_id IS NOT NULL), created_at, updated_at
-		FROM students WHERE class_id = $1
-		ORDER BY name, id LIMIT $2 OFFSET $3
-	`, classID, limit, offset)
+		FROM students
+		WHERE class_id = $1
+			AND ($2::TEXT = '' OR name ILIKE $2 ESCAPE '\' OR student_id ILIKE $2 ESCAPE '\' OR email ILIKE $2 ESCAPE '\')
+		ORDER BY name, id LIMIT $3 OFFSET $4
+	`, classID, search, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	students := make([]Student, 0)
 	for rows.Next() {
 		var student Student
 		if err := scanStudent(rows, &student); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		students = append(students, student)
 	}
-	return students, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return students, total, nil
 }
 
 func (repository *Repository) GetForTeacher(ctx context.Context, userID, studentID int64) (Student, error) {
