@@ -223,7 +223,9 @@ func (repository *Repository) Dashboard(ctx context.Context, userID int64) (Teac
 	if err := repository.database.QueryRow(ctx, `
 		SELECT COUNT(*),
 			COUNT(*) FILTER (WHERE a.status = 'PRESENT'),
-			COUNT(*) FILTER (WHERE a.status = 'ABSENT')
+			COUNT(*) FILTER (WHERE a.status = 'ABSENT'),
+			COUNT(*) FILTER (WHERE a.status = 'LATE'),
+			COUNT(*) FILTER (WHERE a.status = 'LEAVE')
 		FROM attendance a
 		JOIN students s ON s.id = a.student_id
 		JOIN classes c ON c.id = s.class_id
@@ -234,6 +236,8 @@ func (repository *Repository) Dashboard(ctx context.Context, userID int64) (Teac
 		&dashboard.TodayAttendance.TotalCount,
 		&dashboard.TodayAttendance.PresentCount,
 		&dashboard.TodayAttendance.AbsentCount,
+		&dashboard.TodayAttendance.LateCount,
+		&dashboard.TodayAttendance.LeaveCount,
 	); err != nil {
 		return TeacherDashboard{}, err
 	}

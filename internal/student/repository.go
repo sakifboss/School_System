@@ -320,7 +320,7 @@ func (repository *Repository) Dashboard(ctx context.Context, userID int64) (Stud
 	}
 
 	if err := repository.database.QueryRow(ctx, `
-		SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'PRESENT')
+		SELECT COUNT(*) FILTER (WHERE status <> 'LEAVE'), COUNT(*) FILTER (WHERE status IN ('PRESENT', 'LATE'))
 		FROM attendance WHERE student_id = $1
 	`, dashboard.Profile.ID).Scan(&dashboard.AttendanceCount, &dashboard.PresentCount); err != nil {
 		return StudentDashboard{}, err

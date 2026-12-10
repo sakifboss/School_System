@@ -116,6 +116,8 @@ button, input { font: inherit; }
 .attendance-status { border-radius: 5px; padding: 5px 8px; font-size: 10px; font-weight: 700; }
 .attendance-status.present { color: #286545; background: #eff9f2; }
 .attendance-status.absent { color: #9c352d; background: #fff1ef; }
+.attendance-status.late { color: #8a5a00; background: #fff8e6; }
+.attendance-status.leave { color: #35506b; background: #eef4fb; }
 .teacher-profile-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 20px; }
 .teacher-profile-grid div { display: grid; gap: 7px; }
 .teacher-profile-grid strong { color: var(--ink); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }

@@ -45,6 +45,8 @@ type TodayAttendance struct {
 	TotalCount   int64 `json:"total_count"`
 	PresentCount int64 `json:"present_count"`
 	AbsentCount  int64 `json:"absent_count"`
+	LateCount    int64 `json:"late_count"`
+	LeaveCount   int64 `json:"leave_count"`
 }
 
 type DashboardRecentExam struct {

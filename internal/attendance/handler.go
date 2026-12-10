@@ -48,8 +48,8 @@ func (handler *Handler) Mark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request.Status = strings.ToUpper(strings.TrimSpace(request.Status))
-	if request.Status != "PRESENT" && request.Status != "ABSENT" {
-		writeError(w, badRequestError{message: "status must be PRESENT or ABSENT"})
+	if request.Status != "PRESENT" && request.Status != "ABSENT" && request.Status != "LATE" && request.Status != "LEAVE" {
+		writeError(w, badRequestError{message: "status must be PRESENT, ABSENT, LATE or LEAVE"})
 		return
 	}
 	if claims, ok := auth.ClaimsFromContext(r.Context()); ok && claims.Role == "TEACHER" {
@@ -197,10 +197,10 @@ func (handler *Handler) ListForClass(w http.ResponseWriter, r *http.Request) {
 func statusFilter(w http.ResponseWriter, r *http.Request) string {
 	status := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status")))
 	switch status {
-	case "", "PRESENT", "ABSENT":
+	case "", "PRESENT", "ABSENT", "LATE", "LEAVE":
 		return status
 	default:
-		writeError(w, badRequestError{message: "status must be PRESENT or ABSENT"})
+		writeError(w, badRequestError{message: "status must be PRESENT, ABSENT, LATE or LEAVE"})
 		return "\x00invalid"
 	}
 }
